@@ -119,6 +119,8 @@ A few lists have no environment variable and are edited in `config/proxy.php`:
 | `blocked_domains`, `blocked_ips`, `blocked_ranges` | see below | Destinations refused |
 | `security_headers` | see below | Headers added to the responses of `/i/{base64Url}` |
 
+In a Git checkout, such an edit is a local change to a tracked file, and `git checkout <tag>` refuses to run when the new tag changes that file too. Carry it across an update with `git stash` before the checkout and `git stash pop` after it, then settle any conflict if the new version changed the same lines. With a release tarball, apply the same edits to the file shipped with the new version rather than copying the old file over it. Run `php artisan optimize` again either way.
+
 ## Blocked Domains & IPs
 
 The proxy blocks access to internal networks and cloud metadata endpoints by default:
