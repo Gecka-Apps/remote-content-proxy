@@ -48,17 +48,27 @@ class ImageCache
     /** Longest header line read back, newline included */
     private const int MAX_HEADER_LENGTH = 4096;
 
+    /** Storage drivers this service implements */
+    private const array DRIVERS = ['file', 'redis'];
+
     /**
      * Initialize the image cache service from configuration.
      *
      * Values set through the environment arrive as strings, hence the casts.
+     * An unknown driver name falls back to the file driver, with a warning.
      *
      * @return void
      */
     public function __construct()
     {
         $this->enabled = (bool) config('proxy.cache.enabled');
-        $this->driver = (string) config('proxy.cache.driver');
+        $this->driver = strtolower(trim((string) config('proxy.cache.driver')));
+
+        if (!in_array($this->driver, self::DRIVERS, true)) {
+            Log::warning('Unknown proxy cache driver, using the file driver', ['driver' => $this->driver]);
+            $this->driver = 'file';
+        }
+
         $this->ttl = (int) config('proxy.cache.ttl');
         $this->cachePath = (string) config('proxy.cache.path');
         $this->maxCacheSize = (int) config('proxy.cache.max_size');
@@ -379,7 +389,7 @@ class ImageCache
     /**
      * Get the configured cache storage driver name.
      *
-     * @return string The driver name (e.g. 'file', 'redis')
+     * @return string 'file' or 'redis'
      */
     public function getDriver(): string
     {

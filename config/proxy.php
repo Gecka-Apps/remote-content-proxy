@@ -414,7 +414,7 @@ return [
     */
     'cache' => [
         'enabled' => $envBool('PROXY_CACHE_ENABLED', true),
-        'driver' => env('PROXY_CACHE_DRIVER', 'file'), // 'file' or 'redis'
+        'driver' => env('PROXY_CACHE_DRIVER', 'file'), // 'file' or 'redis', anything else is read as 'file'
         'ttl' => $envInt('PROXY_CACHE_TTL', 86400), // 24 hours in seconds
         'path' => $envPath('PROXY_CACHE_PATH', storage_path('app/proxy-cache')),
         'max_size' => $envInt('PROXY_CACHE_MAX_SIZE', 100 * 1024 * 1024), // 100 MB

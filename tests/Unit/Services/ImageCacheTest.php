@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\ImageCache;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 
 beforeEach(function (): void {
     $this->cachePath = sys_get_temp_dir() . '/proxy-cache-test-' . uniqid();
@@ -50,6 +51,25 @@ test('get driver returns configured driver', function (): void {
     $cache = new ImageCache();
 
     expect($cache->getDriver())->toBe('file');
+});
+
+test('an unknown driver falls back to the file driver with a warning', function (): void {
+    Log::spy();
+    Config::set('proxy.cache.driver', 'memcached');
+
+    $cache = new ImageCache();
+    $cache->put('https://example.com/image.png', 'data', 'image/png');
+
+    expect($cache->getDriver())->toBe('file')
+        ->and($cache->get('https://example.com/image.png'))->toBe(['content' => 'data', 'content_type' => 'image/png']);
+
+    Log::shouldHaveReceived('warning')->once()->with('Unknown proxy cache driver, using the file driver', ['driver' => 'memcached']);
+});
+
+test('the driver name is read without case or surrounding spaces', function (): void {
+    Config::set('proxy.cache.driver', ' File ');
+
+    expect((new ImageCache())->getDriver())->toBe('file');
 });
 
 test('get cache path returns configured path', function (): void {
