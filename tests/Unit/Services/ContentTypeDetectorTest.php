@@ -90,11 +90,9 @@ test('detect woff2', function (): void {
 });
 
 test('detect ttf', function (): void {
-    $content = "\x00\x01\x00\x00" . random_bytes(50);
-    // ico and ttf share a similar prefix, but ico has \x01\x00 at bytes 2-3
-    // TTF has \x00\x01\x00\x00 - actually ico is \x00\x00\x01\x00
-    // Let's use the actual TTF header which won't match ico
-    expect($this->detector->detectContentType($content))->not->toBeNull();
+    // A real table directory: finfo calls it font/sfnt, which the proxy does not allow
+    $content = "\x00\x01\x00\x00\x00\x0A\x00\x80\x00\x03\x00\x20OS/2" . str_repeat("\x00", 200);
+    expect($this->detector->detectContentType($content))->toBe('font/ttf');
 });
 
 test('detect otf', function (): void {
@@ -117,6 +115,25 @@ test('detect css with media query', function (): void {
     expect($this->detector->detectContentType($content))->toBe('text/css');
 });
 
+test('detect css after a comment and with selectors', function (string $content): void {
+    expect($this->detector->detectContentType($content))->toBe('text/css');
+})->with([
+    'leading comment' => "/* reset */\nhtml, body { margin: 0 }",
+    'byte order mark' => "\xEF\xBB\xBFa{color:red}",
+    'attribute selector' => 'input[type="text"] > span:not(.x) { color: red; }',
+    'custom property' => ':root { --brand: #333; }',
+    'keyframes' => '@-webkit-keyframes spin { to { opacity: 0 } }',
+]);
+
+test('brace languages are not css', function (string $content): void {
+    expect($this->detector->detectContentType($content))->not->toBe('text/css');
+})->with([
+    'nginx' => "server { listen 80; }",
+    'javascript function' => "function f() { return 1; }",
+    'javascript object' => "var x = { a: 1 };",
+    'json' => '{"a": 1}',
+]);
+
 test('detect webm', function (): void {
     // EBML signature + webm doctype marker
     $content = "\x1A\x45\xDF\xA3" . str_pad('webm', 36, "\x00");
@@ -132,12 +149,12 @@ test('detect empty returns null', function (): void {
     expect($this->detector->detectContentType(''))->toBeNull();
 });
 
-test('detect unknown returns null or type', function (): void {
-    // Random bytes that don't match any signature
-    $content = "\x01\x02\x03\x04\x05\x06\x07\x08";
-    $result = $this->detector->detectContentType($content);
-    // finfo might detect something, or null from magic bytes
-    expect($result === null || is_string($result))->toBeTrue();
+test('detect unknown returns null', function (): void {
+    expect($this->detector->detectContentType("\x01\x02\x03\x04\x05\x06\x07\x08"))->toBeNull();
+});
+
+test('detect a type the proxy refuses returns what finfo saw', function (): void {
+    expect($this->detector->detectContentType('<html><body><p>x</p></body></html>'))->toBe('text/html');
 });
 
 // --- SVG detection strictness ---
@@ -151,6 +168,13 @@ test('detect svg with whitespace prefix', function (): void {
     $content = "  \n  <svg xmlns=\"http://www.w3.org/2000/svg\"><rect/></svg>";
     expect($this->detector->detectContentType($content))->toBe('image/svg+xml');
 });
+
+test('detect svg that finfo takes for html', function (string $content): void {
+    expect($this->detector->detectContentType($content))->toBe('image/svg+xml');
+})->with([
+    'leading comment' => "<!-- x -->\n<svg xmlns=\"http://www.w3.org/2000/svg\"><title>T</title><a href=\"#\"><rect/></a></svg>",
+    'leading whitespace' => "  <svg xmlns=\"http://www.w3.org/2000/svg\"><style>a{}</style><rect/></svg>",
+]);
 
 test('detect svg with doctype', function (): void {
     $content = '<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>';

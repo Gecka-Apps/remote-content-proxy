@@ -34,8 +34,6 @@ class ContentTypeDetector
      */
     public function __construct()
     {
-        // Initialize finfo for MIME type detection
-        // In PHP 8.2+, finfo_open() returns an \finfo object (not a resource)
         $finfo = @finfo_open(FILEINFO_MIME_TYPE);
         if ($finfo !== false) {
             $this->finfo = $finfo;
@@ -67,27 +65,32 @@ class ContentTypeDetector
     /**
      * Detect content type from file content.
      *
-     * Uses finfo_buffer for robust detection with fallback to magic bytes.
+     * Takes finfo's answer when it names a type the proxy allows
+     * (proxy.allowed_content_types). Otherwise the magic-byte and text
+     * heuristics decide: finfo names TrueType font/sfnt, and an SVG that
+     * starts with a comment or whitespace text/plain or text/html. When those
+     * find nothing either, finfo's answer is returned so the caller can
+     * report it.
      *
      * @param string $content The binary content to analyze
      * @return string|null The detected MIME type, or null if detection failed
      */
     public function detectContentType(string $content): ?string
     {
-        // Try finfo first (most reliable)
+        $detected = null;
+
         if ($this->finfo !== null) {
-            $detected = @finfo_buffer($this->finfo, $content);
-            if ($detected !== false && !empty($detected)) {
-                // Normalize some common MIME types
-                $normalized = $this->normalizeMimeType($detected);
-                if ($normalized !== null) {
-                    return $normalized;
-                }
+            $answer = @finfo_buffer($this->finfo, $content);
+            if (is_string($answer) && $answer !== '') {
+                $detected = $this->normalizeMimeType($answer);
             }
         }
 
-        // Fallback to magic bytes for types that finfo might not detect well
-        return $this->detectByMagicBytes($content);
+        if ($detected !== null && in_array($detected, (array) config('proxy.allowed_content_types', []), true)) {
+            return $detected;
+        }
+
+        return $this->detectByMagicBytes($content) ?? $detected;
     }
 
     /**
@@ -109,6 +112,8 @@ class ContentTypeDetector
             'application/x-font-woff2' => 'font/woff2',
             'application/vnd.ms-opentype' => 'font/otf',
             'application/ogg' => 'video/ogg',
+            'image/x-ms-bmp' => 'image/bmp',
+            'image/x-bmp' => 'image/bmp',
         ];
 
         if (isset($normalizations[$mimeType])) {
@@ -259,12 +264,40 @@ class ContentTypeDetector
             }
         }
 
-        // CSS detection (text-based — must be last as the regex is generic)
-        $trimmedContent = ltrim($content);
-        if (preg_match('/^(@charset|@import|@font-face|@media|@keyframes|[a-z\-\.\#\*\[\:][^{]*\{)/i', $trimmedContent)) {
+        // Text heuristic, last because it is the loosest check
+        if ($this->looksLikeCss($content)) {
             return 'text/css';
         }
 
         return null;
+    }
+
+    /**
+     * Tell whether text starts like a stylesheet.
+     *
+     * Leading comments, whitespace and a byte order mark are skipped. The text
+     * must then open with a CSS at-rule, or with a selector followed by a
+     * block whose first item is a "property: value" declaration. Any brace
+     * language passes "word {"; the declaration is what tells CSS apart from
+     * "server { listen 80; }" or "function f() { return 1; }", and "=" is
+     * only accepted inside an attribute selector, which rules out
+     * "x = { a: 1 }".
+     *
+     * @param string $content The content to analyze
+     * @return bool True if the content looks like CSS
+     */
+    private function looksLikeCss(string $content): bool
+    {
+        $text = substr($content, 0, 4096);
+        if (str_starts_with($text, "\xEF\xBB\xBF")) {
+            $text = substr($text, 3);
+        }
+        $text = ltrim((string) preg_replace('#^(?:\s*/\*.*?\*/)+#s', '', $text));
+
+        if (preg_match('/^@(?:charset|import|namespace|font-face|media|supports|layer|page|(?:-[a-z]+-)?keyframes)\b/i', $text)) {
+            return true;
+        }
+
+        return (bool) preg_match('/^(?:[^{};<=\[\]]|\[[^\]]*\])+\{\s*(?:--[\w-]+|-?[a-z][a-z-]*)\s*:[^;{}]*[;}]/i', $text);
     }
 }
