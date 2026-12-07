@@ -12,7 +12,7 @@ namespace App\Http\Controllers;
 
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
-use GuzzleHttp\Psr7\Utils;
+use GuzzleHttp\Psr7\UriRedactor;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response as ClientResponse;
 use Illuminate\Http\Request;
@@ -638,7 +638,7 @@ class RemoteContentProxyController extends Controller
             if ($cause instanceof RequestExceptionInterface || $cause instanceof NetworkExceptionInterface) {
                 $uri = $cause->getRequest()->getUri();
                 $urls[] = (string) $uri;
-                $urls[] = (string) Utils::redactUserInfo($uri);
+                $urls[] = (string) UriRedactor::redactUserInfo($uri);
             }
         }
 
