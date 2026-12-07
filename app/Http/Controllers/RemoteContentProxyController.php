@@ -62,7 +62,6 @@ class RemoteContentProxyController extends Controller
     private bool $respectClientCacheHeaders;
 
     private const LOG_MINIMAL = 'minimal';
-    private const LOG_NORMAL = 'normal';
     private const LOG_VERBOSE = 'verbose';
 
     /** Maximum number of redirects followed for one resource */
