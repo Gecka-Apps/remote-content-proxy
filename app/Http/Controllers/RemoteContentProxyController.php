@@ -16,6 +16,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response as ClientResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
@@ -50,6 +51,7 @@ class RemoteContentProxyController extends Controller
     /** @var array<string, string> */
     private array $securityHeaders;
     private int $maxRetries;
+    private int $totalTimeout;
     private int $lowSpeedLimit;
     private int $lowSpeedTime;
     private string $logLevel;
@@ -85,6 +87,7 @@ class RemoteContentProxyController extends Controller
         $this->userAgent = config('proxy.user_agent');
         $this->securityHeaders = config('proxy.security_headers');
         $this->maxRetries = max(1, config('proxy.max_retries'));
+        $this->totalTimeout = max(1, config('proxy.total_timeout', 30));
         $this->lowSpeedLimit = config('proxy.low_speed_limit');
         $this->lowSpeedTime = config('proxy.low_speed_time');
         $this->logLevel = config('proxy.logging.level');
@@ -216,6 +219,9 @@ class RemoteContentProxyController extends Controller
      * validated. A redirect therefore cannot reach an address the validator
      * has not seen, whatever the DNS answers in between.
      *
+     * All hops and retries share one deadline, the total timeout, so a
+     * chain of slow answers cannot hold the worker longer than that.
+     *
      * @param string $url        The URL to fetch
      * @param string $resolvedIp The pre-resolved IP address to pin cURL to
      * @return array{content: string, content_type: string}|null Fetched data, or null on failure
@@ -224,9 +230,10 @@ class RemoteContentProxyController extends Controller
     {
         $currentUrl = $url;
         $currentIp = $resolvedIp;
+        $deadline = $this->nowMs() + $this->totalTimeout * 1000;
 
         for ($hop = 0; $hop <= self::MAX_REDIRECTS; $hop++) {
-            $response = $this->sendRequest($currentUrl, $currentIp);
+            $response = $this->sendRequest($currentUrl, $currentIp, $deadline);
 
             if ($response === null) {
                 return null;
@@ -299,11 +306,16 @@ class RemoteContentProxyController extends Controller
      * arrive; processContent() checks the limit of the type it settles on
      * again, since that type can differ from the announced one.
      *
+     * No attempt starts once the deadline has passed, each attempt's
+     * timeouts are cut down to the time left, and a backoff delay that
+     * would reach the deadline ends the retries instead of sleeping.
+     *
      * @param string $url        The URL to request
      * @param string $resolvedIp The IP address the host must resolve to
+     * @param int    $deadline   Time in milliseconds since the epoch after which no attempt starts
      * @return ClientResponse|null The response, or null when the transfer failed
      */
-    private function sendRequest(string $url, string $resolvedIp): ?ClientResponse
+    private function sendRequest(string $url, string $resolvedIp, int $deadline): ?ClientResponse
     {
         $parsed = parse_url($url);
         $host = $parsed['host'];
@@ -315,6 +327,16 @@ class RemoteContentProxyController extends Controller
         $cap = max($this->maxFileSize, $this->maxVideoSize);
 
         for ($attempt = 1; $attempt <= $this->maxRetries; $attempt++) {
+            $remainingMs = $deadline - $this->nowMs();
+            if ($remainingMs < 1) {
+                $this->logError('FETCH_FAILED', "Total timeout of {$this->totalTimeout} s reached", $url, [
+                    'attempts' => $attempt - 1,
+                ]);
+                return null;
+            }
+
+            // Whole milliseconds: Guzzle hands cURL a *_MS value, where 0 means no timeout
+            $remaining = $remainingMs / 1000;
             $sink = new BoundedStream($cap);
             $failure = null;
 
@@ -346,8 +368,8 @@ class RemoteContentProxyController extends Controller
                     'Accept' => 'image/*, text/css, font/*, application/font-*, application/vnd.ms-fontobject, video/*',
                 ])
                 ->withUserAgent($this->userAgent)
-                ->timeout($this->timeout)
-                ->connectTimeout($this->connectTimeout)
+                ->timeout(min($this->timeout, $remaining))
+                ->connectTimeout(min($this->connectTimeout, $remaining))
                 ->get($url);
 
                 if (!$response->serverError()) {
@@ -375,6 +397,14 @@ class RemoteContentProxyController extends Controller
             }
 
             $delay = (int) pow(2, $attempt - 1) * 1000;
+            if ($this->nowMs() + $delay >= $deadline) {
+                $this->logError('FETCH_FAILED', $failure, $url, [
+                    'attempts' => $attempt,
+                    'retry_skipped' => "backoff of {$delay} ms would reach the total timeout of {$this->totalTimeout} s",
+                ]);
+                return null;
+            }
+
             $this->logWarning("Retrying fetch (attempt " . ($attempt + 1) . "/{$this->maxRetries})", $url, [
                 'delay_ms' => $delay,
                 'reason' => $failure,
@@ -443,6 +473,17 @@ class RemoteContentProxyController extends Controller
             'content' => $sanitizedContent,
             'content_type' => $parsedContentType,
         ];
+    }
+
+    /**
+     * Current time in milliseconds since the epoch, read from the date
+     * facade so tests can move the clock.
+     *
+     * @return int
+     */
+    private function nowMs(): int
+    {
+        return (int) Date::now()->getPreciseTimestamp(3);
     }
 
     /**

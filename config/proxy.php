@@ -175,6 +175,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Total Timeout
+    |--------------------------------------------------------------------------
+    |
+    | Time budget in seconds for one proxied resource, across every redirect
+    | hop, retry and backoff delay. Each attempt gets at most what remains of
+    | it, and a retry that cannot start within it is not made.
+    | Default: 30 seconds
+    |
+    */
+    'total_timeout' => max(1, $envInt('PROXY_TOTAL_TIMEOUT', 30)),
+
+    /*
+    |--------------------------------------------------------------------------
     | User Agent
     |--------------------------------------------------------------------------
     |

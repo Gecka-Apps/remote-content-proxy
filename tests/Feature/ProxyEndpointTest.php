@@ -370,6 +370,71 @@ test('proxy retries server errors with backoff', function (): void {
     ]);
 });
 
+// --- Total time budget ---
+
+test('proxy shrinks the attempt timeout to what remains of the budget', function (): void {
+    $this->freezeTime();
+    Config::set('proxy.total_timeout', 15);
+    Config::set('proxy.timeout', 10);
+    Config::set('proxy.connect_timeout', 10);
+
+    $timeouts = [];
+    Http::fake(function ($request, array $options) use (&$timeouts) {
+        $timeouts[] = [$options['timeout'], $options['connect_timeout']];
+
+        if (str_contains($request->url(), 'moved')) {
+            $this->travel(8)->seconds();
+
+            return Http::response('', 302, ['Location' => 'https://example.com/final.png']);
+        }
+
+        return Http::response("\x89PNG\r\n\x1A\n" . random_bytes(50), 200, ['Content-Type' => 'image/png']);
+    });
+
+    $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/moved.png'))
+        ->assertOk();
+
+    expect($timeouts)->toEqual([[10, 10], [7, 7]]);
+});
+
+test('proxy does not follow a redirect once the budget is spent', function (): void {
+    $this->freezeTime();
+    Config::set('proxy.total_timeout', 15);
+
+    Http::fake(function ($request) {
+        $this->travel(16)->seconds();
+
+        return Http::response('', 302, ['Location' => 'https://example.com/final.png']);
+    });
+
+    $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/moved.png'))
+        ->assertStatus(502);
+
+    Http::assertSentCount(1);
+});
+
+test('proxy skips a backoff that would overrun the budget', function (): void {
+    $this->freezeTime();
+    Sleep::fake(syncWithCarbon: true);
+    Config::set('proxy.total_timeout', 4);
+    Config::set('proxy.max_retries', 3);
+
+    Http::fake(function () {
+        $this->travel(1)->seconds();
+
+        return Http::response('Server Error', 503);
+    });
+
+    $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/flaky.png'))
+        ->assertStatus(502);
+
+    Http::assertSentCount(2);
+    Sleep::assertSequence([Sleep::for(1000)->milliseconds()]);
+});
+
 // --- Redirects ---
 
 test('proxy follows redirect to allowed host', function (): void {
