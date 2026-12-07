@@ -43,11 +43,18 @@ class ApiKeyCreateCommand extends Command
      */
     public function handle(): int
     {
-        $name = $this->argument('name');
+        $name = trim($this->argument('name'));
         $rateLimit = $this->option('rate-limit');
 
-        if ($rateLimit !== null && (!ctype_digit($rateLimit) || (int) $rateLimit < 1)) {
-            $this->error('The rate limit must be a positive number of requests per window.');
+        if ($name === '' || mb_strlen($name) > ApiKey::MAX_NAME_LENGTH) {
+            $this->error('The name must not be empty and must not exceed ' . ApiKey::MAX_NAME_LENGTH . ' characters.');
+            return self::FAILURE;
+        }
+
+        // ctype_digit() accepts any length, and an integer cast saturates at
+        // PHP_INT_MAX, so the upper bound is checked on the cast value.
+        if ($rateLimit !== null && (!ctype_digit($rateLimit) || (int) $rateLimit < 1 || (int) $rateLimit > ApiKey::MAX_RATE_LIMIT)) {
+            $this->error('The rate limit must be a number of requests per window between 1 and ' . ApiKey::MAX_RATE_LIMIT . '.');
             return self::FAILURE;
         }
 

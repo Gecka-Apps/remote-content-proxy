@@ -56,8 +56,10 @@ class ApiKeyLimitCommand extends Command
             return self::SUCCESS;
         }
 
-        if (!ctype_digit($max) || (int) $max < 1) {
-            $this->error('The rate limit must be a positive number of requests per window, or "default".');
+        // ctype_digit() accepts any length, and an integer cast saturates at
+        // PHP_INT_MAX, so the upper bound is checked on the cast value.
+        if (!ctype_digit($max) || (int) $max < 1 || (int) $max > ApiKey::MAX_RATE_LIMIT) {
+            $this->error('The rate limit must be a number of requests per window between 1 and ' . ApiKey::MAX_RATE_LIMIT . ', or "default".');
             return self::FAILURE;
         }
 

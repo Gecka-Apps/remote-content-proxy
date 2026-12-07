@@ -44,6 +44,49 @@ test('create command rejects an invalid rate limit', function (): void {
     assertDatabaseCount('api_keys', 0);
 });
 
+test('create command rejects a rate limit the column cannot hold', function (string $rateLimit): void {
+    $this->artisan('apikey:create', ['name' => 'Webmail', '--rate-limit' => $rateLimit])
+        ->assertExitCode(1);
+
+    assertDatabaseCount('api_keys', 0);
+})->with([
+    'just above the column' => '4294967296',
+    'beyond PHP_INT_MAX' => '99999999999999999999',
+    'zero' => '0',
+]);
+
+test('create command accepts the largest rate limit the column holds', function (): void {
+    $this->artisan('apikey:create', ['name' => 'Webmail', '--rate-limit' => '4294967295'])
+        ->assertExitCode(0);
+
+    assertDatabaseHas('api_keys', ['name' => 'Webmail', 'rate_limit' => 4294967295]);
+});
+
+test('create command rejects an empty name', function (string $name): void {
+    $this->artisan('apikey:create', ['name' => $name])
+        ->assertExitCode(1)
+        ->expectsOutputToContain('name');
+
+    assertDatabaseCount('api_keys', 0);
+})->with([
+    'empty' => '',
+    'whitespace only' => " \t ",
+]);
+
+test('create command rejects a name longer than the column', function (): void {
+    $this->artisan('apikey:create', ['name' => str_repeat('é', 256)])
+        ->assertExitCode(1);
+
+    assertDatabaseCount('api_keys', 0);
+});
+
+test('create command trims the name', function (): void {
+    $this->artisan('apikey:create', ['name' => '  Webmail  '])
+        ->assertExitCode(0);
+
+    assertDatabaseHas('api_keys', ['name' => 'Webmail']);
+});
+
 // --- apikey:limit ---
 
 test('limit command sets the rate limit', function (): void {
@@ -65,6 +108,20 @@ test('limit command restores the global default', function (): void {
 
     expect($apiKey->fresh()->rate_limit)->toBeNull();
 });
+
+test('limit command rejects a rate limit the column cannot hold', function (string $max): void {
+    $apiKey = ApiKey::generate('Webmail', rateLimit: 2500);
+
+    $this->artisan('apikey:limit', ['id' => $apiKey->id, 'max' => $max])
+        ->assertExitCode(1);
+
+    expect($apiKey->fresh()->rate_limit)->toBe(2500);
+})->with([
+    'just above the column' => '4294967296',
+    'beyond PHP_INT_MAX' => '99999999999999999999',
+    'zero' => '0',
+    'not a number' => 'lots',
+]);
 
 test('limit command fails for unknown key', function (): void {
     $this->artisan('apikey:limit', ['id' => 999, 'max' => '10'])
