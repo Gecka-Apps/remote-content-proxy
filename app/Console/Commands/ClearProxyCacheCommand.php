@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\ImageCache;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
@@ -24,14 +26,10 @@ use Illuminate\Support\Facades\Log;
  * @copyright 2026 Gecka
  * @license AGPL-3.0-or-later
  */
+#[Signature('proxy:cache:clear {--expired : Only clear expired cache items} {--force : Force clearance without confirmation}')]
+#[Description('Clear the image proxy cache (all entries or expired only)')]
 class ClearProxyCacheCommand extends Command
 {
-    /** @var string The console command signature */
-    protected $signature = 'proxy:cache:clear {--expired : Only clear expired cache items} {--force : Force clearance without confirmation}';
-
-    /** @var string The console command description */
-    protected $description = 'Clear the image proxy cache (all entries or expired only)';
-
     /**
      * Create a new command instance.
      *

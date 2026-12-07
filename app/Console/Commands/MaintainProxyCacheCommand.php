@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\ImageCache;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 /**
@@ -24,14 +26,10 @@ use Illuminate\Console\Command;
  * @copyright 2026 Gecka
  * @license AGPL-3.0-or-later
  */
+#[Signature('proxy:cache:maintain {--dry-run : Show what would be done without making changes} {--details : Show detailed information}')]
+#[Description('Maintain the image proxy cache by cleaning expired items and checking size limits')]
 class MaintainProxyCacheCommand extends Command
 {
-    /** @var string */
-    protected $signature = 'proxy:cache:maintain {--dry-run : Show what would be done without making changes} {--details : Show detailed information}';
-
-    /** @var string */
-    protected $description = 'Maintain the image proxy cache by cleaning expired items and checking size limits';
-
     /** @var array<string, string> Wording of each removal reason reported by ImageCache::cleanup() */
     private const array REASONS = [
         'expired' => 'expired',

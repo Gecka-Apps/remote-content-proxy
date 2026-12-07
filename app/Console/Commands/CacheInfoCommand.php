@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\ImageCache;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 /**
@@ -22,14 +24,10 @@ use Illuminate\Console\Command;
  * @copyright 2026 Gecka
  * @license AGPL-3.0-or-later
  */
+#[Signature('proxy:cache:info')]
+#[Description('Display proxy cache statistics')]
 class CacheInfoCommand extends Command
 {
-    /** @var string The console command signature */
-    protected $signature = 'proxy:cache:info';
-
-    /** @var string The console command description */
-    protected $description = 'Display proxy cache statistics';
-
     /**
      * Create a new command instance.
      *
