@@ -795,3 +795,33 @@ test('proxy sends a real request without guzzle deprecations', function (): void
 
     expect($deprecations)->toBe([]);
 });
+
+test('proxy pins every hop to the address it validated', function (): void {
+    $this->mock(UrlValidator::class, function ($mock): void {
+        $mock->shouldReceive('resolveAndValidateHost')->andReturnUsing(fn(string $url): array => [
+            'valid' => true,
+            'ip' => str_contains($url, 'cdn.example.net') ? '2001:db8::10' : '192.0.2.10',
+        ]);
+        $mock->shouldReceive('validateUrl')->andReturn(['valid' => true]);
+    });
+
+    $resolve = [];
+    Http::fake(function ($request, array $options) use (&$resolve) {
+        $resolve[] = $options['curl'][CURLOPT_RESOLVE];
+
+        if (str_contains($request->url(), 'example.com')) {
+            return Http::response('', 302, ['Location' => 'https://cdn.example.net:8443/final.png']);
+        }
+
+        return Http::response("\x89PNG\r\n\x1A\n" . random_bytes(50), 200, ['Content-Type' => 'image/png']);
+    });
+
+    $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/moved.png'))
+        ->assertOk();
+
+    expect($resolve)->toBe([
+        ['example.com:443:192.0.2.10'],
+        ['cdn.example.net:8443:[2001:db8::10]'],
+    ]);
+});
