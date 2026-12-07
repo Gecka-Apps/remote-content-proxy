@@ -65,7 +65,20 @@ Updating from a revision that stored each file cache entry as two files (the bod
 
 ### From a release tarball
 
-Each release also ships `remote-content-proxy-X.Y.Z.tar.gz` on [GitHub Releases](https://github.com/Gecka-Apps/remote-content-proxy/releases/latest), with `vendor/` included, for hosts without Git or Composer. It extracts into a `remote-content-proxy/` directory; the steps after `composer install` above apply unchanged. To update, extract the new version next to the old one, copy `.env`, `database/database.sqlite` and `storage/` over, then switch the web server's document root.
+Each release also ships `remote-content-proxy-X.Y.Z.tar.gz` on [GitHub Releases](https://github.com/Gecka-Apps/remote-content-proxy/releases/latest), with `vendor/` included, for hosts without Git or Composer. It extracts into a `remote-content-proxy/` directory; the steps after `composer install` above apply unchanged.
+
+To update, extract the new version elsewhere and move its directory next to the running one under another name, for instance `/var/www/remote-content-proxy-X.Y.Z`, then, from that directory:
+
+```bash
+cp -a ../remote-content-proxy/.env .
+cp -a ../remote-content-proxy/database/database.sqlite database/
+cp -a ../remote-content-proxy/storage/. storage/
+chown -R www-data:www-data storage bootstrap/cache database
+sudo -u www-data php artisan migrate --force
+sudo -u www-data php artisan optimize
+```
+
+Then point the web server at the new `public/` directory (nginx `root`, Apache `DocumentRoot` and `<Directory>`) and reload it, and reload PHP-FPM. If the directory name changed, update the `cd` path of the scheduler line in the web user's crontab, or the old copy keeps running the maintenance.
 
 ## Environment Configuration
 
