@@ -780,10 +780,12 @@ test('proxy sends a real request without guzzle deprecations', function (): void
 
     $deprecations = [];
     set_error_handler(function (int $level, string $message) use (&$deprecations): bool {
-        $deprecations[] = $message;
+        if (str_starts_with($message, 'Since guzzlehttp/')) {
+            $deprecations[] = $message;
+        }
 
         return true;
-    }, E_USER_DEPRECATED | E_DEPRECATED);
+    }, E_USER_DEPRECATED);
 
     try {
         $this->withHeader('X-API-Key', $this->validApiKey)
