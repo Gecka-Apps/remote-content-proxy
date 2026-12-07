@@ -11,7 +11,7 @@ php artisan apikey:create "Key Name"
 php artisan apikey:create "Webmail" --rate-limit=5000
 ```
 
-Creates a new API key. The key is displayed only once and cannot be retrieved later.
+Creates a new API key. The key is displayed only once and cannot be retrieved later. The output shows the name, the key and the limit, not the ID: `apikey:list` gives the ID that `apikey:limit` and `apikey:revoke` take.
 
 The name is trimmed and must be non-empty, at most 255 characters. `--rate-limit` takes a number of requests per window from 1 to 4294967295.
 
