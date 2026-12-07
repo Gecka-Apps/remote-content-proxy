@@ -60,11 +60,13 @@ test('intrinsic size of a document that does not parse is unknown', function ():
 test('a document within the limit is rendered at its own size', function (): void {
     Process::fake(['*' => Process::result(FAKE_PNG)]);
 
-    $svg = svg('width="24" height="24"');
+    $svg = svg('width="24" height="31.5"');
 
     expect(rasterizer()->rasterize($svg))->toBe(FAKE_PNG);
 
-    Process::assertRan(fn(PendingProcess $process) => $process->command === ['rsvg-convert', '--format=png']
+    Process::assertRan(fn(PendingProcess $process) => $process->command === [
+        'rsvg-convert', '--format=png', '--width=24', '--height=32', '--keep-aspect-ratio',
+    ]
         && $process->input === $svg
         && $process->timeout === 5);
 });
@@ -135,6 +137,22 @@ describe('with rsvg-convert', function (): void {
 
         expect(array_slice(getimagesizefromstring($png), 0, 2))->toBe([200, 100]);
     });
+
+    test('renders physical units at 96 dpi', function (): void {
+        $png = rasterizer($this->binary)->rasterize(svg('width="10cm" height="5cm"'));
+
+        expect(array_slice(getimagesizefromstring($png), 0, 2))->toBe([378, 189]);
+    });
+
+    test('a size librsvg reads elsewhere than in the attributes cannot enlarge the image', function (string $document): void {
+        $png = rasterizer($this->binary)->rasterize($document);
+
+        expect(array_slice(getimagesizefromstring($png), 0, 2))->toBe([24, 24]);
+    })->with([
+        'style attribute' => [svg('width="24" height="24" style="width:3000px;height:3000px"')],
+        'style rule' => [svg('width="24" height="24"', '<style>svg{width:3000px;height:3000px}</style><rect width="24" height="24"/>')],
+        'length librsvg rejects' => [svg('width="24 px" height="24 px" viewBox="0 0 3000 3000"')],
+    ]);
 
     test('keeps transparency', function (): void {
         $png = rasterizer($this->binary)->rasterize(svg('width="4" height="4"', ''));

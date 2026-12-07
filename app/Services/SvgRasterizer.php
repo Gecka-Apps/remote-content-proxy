@@ -21,10 +21,11 @@ use Illuminate\Support\Facades\Process;
  * no resource over the network and refuses file references from a document
  * that has no base path, which is the case of standard input.
  *
- * The image keeps the size the document declares. A document larger than
- * the configured maximum, or one that declares no usable size, is scaled to
- * fit a square of that maximum: librsvg allocates the whole surface, and a
- * few bytes of SVG can ask for gigabytes of it.
+ * The image keeps the size the root element declares in its attributes. A
+ * document larger than the configured maximum, or one that declares no
+ * usable size, is scaled to fit a square of that maximum. librsvg allocates
+ * the whole surface, and a few bytes of SVG can ask for gigabytes of it, so
+ * it is never left to pick the size of the output itself.
  *
  * @author Laurent Dinclaux <laurent@gecka.nc>
  * @copyright 2026 Gecka
@@ -66,14 +67,18 @@ class SvgRasterizer
      */
     public function rasterize(string $svg): ?string
     {
-        $command = [$this->binary, '--format=png'];
-
         $size = $this->intrinsicSize($svg);
-        if ($size === null || max($size) > $this->maxDimension) {
-            $command[] = "--width={$this->maxDimension}";
-            $command[] = "--height={$this->maxDimension}";
-            $command[] = '--keep-aspect-ratio';
-        }
+        $fits = $size !== null && max($size) <= $this->maxDimension;
+
+        // The box is always given: librsvg also takes the size from CSS
+        // (a style attribute or a rule on the root), which is not read here.
+        $command = [
+            $this->binary,
+            '--format=png',
+            '--width=' . ($fits ? (int) ceil($size[0]) : $this->maxDimension),
+            '--height=' . ($fits ? (int) ceil($size[1]) : $this->maxDimension),
+            '--keep-aspect-ratio',
+        ];
 
         try {
             $result = Process::timeout($this->timeout)->input($svg)->run($command);
