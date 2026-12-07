@@ -18,7 +18,10 @@ Boolean `PROXY_*` variables accept `true`/`false`, `1`/`0`, `on`/`off` and `yes`
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CACHE_STORE` | `file` | Laravel cache store, which backs the rate limiter and the lock that lets one request fetch a URL while concurrent requests for it wait. The content itself goes to the content cache (`PROXY_CACHE_*`) |
+| `CACHE_STORE` | `file` | Laravel cache store, which backs the rate limiter and the lock that lets one request fetch a URL while concurrent requests for it wait. The content itself goes to the content cache (`PROXY_CACHE_*`). Use `file` or `redis` (the `cache` Redis connection, database `REDIS_CACHE_DB`, `1` by default, with locks on the `default` connection): `database` needs a cache table that no migration creates, and `array` keeps nothing between requests, so nothing is rate limited |
+| `DB_CONNECTION` | `sqlite` | Database holding the API keys: `sqlite` uses `database/database.sqlite` (or the path in `DB_DATABASE`); `mysql` and `mariadb` read `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`, and need `pdo_mysql` |
+| `LOG_CHANNEL` | `stack` | Laravel log channel. `stack` writes to the channels listed in `LOG_STACK` (`single` by default: `storage/logs/laravel.log`); `daily` rotates that file every day |
+| `LOG_LEVEL` | `debug` | Lowest level the log channel writes, applied on top of `PROXY_LOG_LEVEL` |
 | `TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDR ranges of the reverse proxies whose `X-Forwarded-*` headers are honoured. Empty, the headers are ignored and the client address is the peer address. `*` trusts any peer and is only safe when nothing but the proxy can reach the application |
 
 Behind a reverse proxy that forwards HTTP to the application (HAProxy, an nginx `proxy_pass`, a load balancer), set `TRUSTED_PROXIES` to its address: otherwise every client without a valid key is seen with the proxy's address and shares its rate limit bucket. Nginx or Apache talking to PHP-FPM directly passes the client address and needs nothing.
@@ -31,9 +34,9 @@ Behind a reverse proxy that forwards HTTP to the application (HAProxy, an nginx 
 | `PROXY_BASE_URL` | `APP_URL` | Public proxy URL for rewriting CSS `url()` references |
 | `PROXY_MAX_FILE_SIZE` | `10485760` | Maximum file size for images/CSS/fonts (10 MB) |
 | `PROXY_MAX_VIDEO_SIZE` | `52428800` | Maximum file size for videos (50 MB) |
-| `PROXY_TIMEOUT` | `10` | Request timeout in seconds, per attempt |
+| `PROXY_TIMEOUT` | `10` | Timeout in seconds for one attempt, covering the whole transfer, body included: a large video must arrive within it, and within `PROXY_TOTAL_TIMEOUT`. Values below 1 count as 1 |
 | `PROXY_TOTAL_TIMEOUT` | `30` | Total time budget in seconds for one resource, across redirects, retries and backoff delays; values below 1 count as 1 |
-| `PROXY_CONNECT_TIMEOUT` | `10` | Connection timeout in seconds |
+| `PROXY_CONNECT_TIMEOUT` | `10` | Connection timeout in seconds, TLS handshake included; values below 1 count as 1 |
 | `PROXY_LOW_SPEED_LIMIT` | `1000` | Abort if speed drops below (bytes/sec) |
 | `PROXY_LOW_SPEED_TIME` | `10` | Time threshold for low speed detection |
 | `PROXY_MAX_RETRIES` | `3` | Total number of attempts per redirect hop (1 s, then 2 s between them), on connection failures and 5xx answers only; values below 1 count as 1 |
@@ -76,10 +79,12 @@ This allows users to force refresh content with Ctrl+F5 in their browser. Set to
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PROXY_LOG_LEVEL` | `normal` | Log verbosity: `minimal`, `normal`, or `verbose` |
+| `PROXY_LOG_LEVEL` | `normal` | Verbosity of the proxy controller: `minimal`, `normal`, or `verbose` |
 | `PROXY_LOG_FULL_URL` | `false` | Add the full URL to errors and warnings, for debugging |
 
 With `PROXY_LOG_FULL_URL` off, a log line carries a hash of the URL and its host, never the URL itself: URLs in cURL error messages and in malformed redirect targets are replaced with `[url hidden]`, and a path segment that does not decode is logged by its length.
+
+`PROXY_LOG_LEVEL` filters the messages of the proxy controller only. The URL validator (blocked ports), the CSS and SVG sanitizer and the content cache write their warnings at every level, and so does the cache with the info lines of an inline cleanup. Laravel's `LOG_LEVEL` filters everything on top.
 
 **Log Levels:**
 
