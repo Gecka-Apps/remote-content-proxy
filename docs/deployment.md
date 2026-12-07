@@ -68,6 +68,12 @@ APP_URL=https://proxy.example.com
 
 See [Configuration](configuration.md) for all available options. The configuration is cached by `php artisan optimize`: run it again after every change to `.env`, or the change stays invisible.
 
+When HAProxy, an nginx `proxy_pass` or a load balancer forwards HTTP to the server running the application, list its address in `TRUSTED_PROXIES` (comma-separated addresses or CIDR ranges). Otherwise the application ignores `X-Forwarded-For`, sees every request coming from the proxy, and all clients without a valid key share one rate limit bucket. Nginx or Apache handing requests to PHP-FPM, as configured below, passes the client address and needs nothing.
+
+```ini
+TRUSTED_PROXIES=10.0.0.5
+```
+
 ## Nginx
 
 ```nginx
@@ -209,6 +215,7 @@ Without the cron, the cache still evicts inline: a request that finds the cache 
 - [ ] A release tag checked out, not `main`
 - [ ] `APP_ENV=production` and `APP_DEBUG=false` in `.env`
 - [ ] `APP_URL` set to the public URL (`PROXY_BASE_URL` too if the proxy sits behind another host name)
+- [ ] `TRUSTED_PROXIES` set if a reverse proxy forwards HTTP to the application
 - [ ] SSL/TLS configured
 - [ ] File permissions: `www-data` owns `storage/` and `database/`
 - [ ] At least one API key created (`php artisan apikey:create`), with its own allowance if it serves many users (`--rate-limit`)

@@ -12,19 +12,31 @@ cp .env.example .env
 
 In production the configuration is cached (`php artisan optimize`, see [Deployment](deployment.md)): run it again after editing `.env`.
 
+Boolean `PROXY_*` variables accept `true`/`false`, `1`/`0`, `on`/`off` and `yes`/`no`. A numeric variable that is empty or does not parse as an integer falls back to its default, and so does a boolean that is empty or unrecognised.
+
+### Application Settings
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CACHE_STORE` | `file` | Laravel cache store, which backs the rate limiter. Unrelated to the content cache (`PROXY_CACHE_*`) |
+| `TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDR ranges of the reverse proxies whose `X-Forwarded-*` headers are honoured. Empty, the headers are ignored and the client address is the peer address. `*` trusts any peer and is only safe when nothing but the proxy can reach the application |
+
+Behind a reverse proxy that forwards HTTP to the application (HAProxy, an nginx `proxy_pass`, a load balancer), set `TRUSTED_PROXIES` to its address: otherwise every client without a valid key is seen with the proxy's address and shares its rate limit bucket. Nginx or Apache talking to PHP-FPM directly passes the client address and needs nothing.
+
 ### Proxy Settings
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PROXY_REQUIRE_API_KEY` | `true` | Require API key authentication |
+| `PROXY_REQUIRE_API_KEY` | `true` | Require API key authentication. Only an explicit false value (`false`, `0`, `off`, `no`) disables it; an empty or unrecognised value keeps it on |
 | `PROXY_BASE_URL` | `APP_URL` | Public proxy URL for rewriting CSS `url()` references |
 | `PROXY_MAX_FILE_SIZE` | `10485760` | Maximum file size for images/CSS/fonts (10 MB) |
 | `PROXY_MAX_VIDEO_SIZE` | `52428800` | Maximum file size for videos (50 MB) |
-| `PROXY_TIMEOUT` | `10` | Request timeout in seconds |
+| `PROXY_TIMEOUT` | `10` | Request timeout in seconds, per attempt |
+| `PROXY_TOTAL_TIMEOUT` | `30` | Total time budget in seconds for one resource, across redirects, retries and backoff delays; values below 1 count as 1 |
 | `PROXY_CONNECT_TIMEOUT` | `10` | Connection timeout in seconds |
 | `PROXY_LOW_SPEED_LIMIT` | `1000` | Abort if speed drops below (bytes/sec) |
 | `PROXY_LOW_SPEED_TIME` | `10` | Time threshold for low speed detection |
-| `PROXY_MAX_RETRIES` | `3` | Attempts per resource (1 s, then 2 s between them), on connection failures and 5xx answers only |
+| `PROXY_MAX_RETRIES` | `3` | Total number of attempts per redirect hop (1 s, then 2 s between them), on connection failures and 5xx answers only; values below 1 count as 1 |
 | `PROXY_USER_AGENT` | Thunderbird UA | User agent for fetching content |
 
 ### Rate Limiting
@@ -63,7 +75,9 @@ This allows users to force refresh content with Ctrl+F5 in their browser. Set to
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PROXY_LOG_LEVEL` | `normal` | Log verbosity: `minimal`, `normal`, or `verbose` |
-| `PROXY_LOG_FULL_URL` | `true` | Log full URL on errors (set to `false` if URLs contain sensitive data) |
+| `PROXY_LOG_FULL_URL` | `false` | Add the full URL to errors and warnings, for debugging |
+
+With `PROXY_LOG_FULL_URL` off, a log line carries a hash of the URL and its host, never the URL itself: URLs in cURL error messages and in malformed redirect targets are replaced with `[url hidden]`, and a path segment that does not decode is logged by its length.
 
 **Log Levels:**
 
@@ -76,11 +90,11 @@ This allows users to force refresh content with Ctrl+F5 in their browser. Set to
 **Log Format Examples:**
 
 ```
-# Error (always logged): type, reason, URL hash, the URL itself when PROXY_LOG_FULL_URL is on, and the details of the check that failed
+# Error (always logged), with PROXY_LOG_FULL_URL on: type, reason, URL hash, the URL itself, host, and the details of the check that failed
 [2026-01-14 20:39:54] production.ERROR: [Proxy] BLOCKED_URL: IP is in private range (RFC1918), 192.168.0.0/16 {"url_hash":"16e218b70a465bb9","url":"https://192.168.1.1/image.png","host":"192.168.1.1","error_type":"BLOCKED_URL","reason":"IP is in private range (RFC1918), 192.168.0.0/16","ip":"192.168.1.1"}
 
-# Warning (normal + verbose)
-[2026-01-14 20:39:54] production.WARNING: [Proxy] Retrying fetch (attempt 2/3) {"url_hash":"16e218b70a465bb9","url":"https://example.com/image.png","host":"example.com","delay_ms":1000,"reason":"HTTP 503"}
+# Warning (normal + verbose), with PROXY_LOG_FULL_URL off
+[2026-01-14 20:39:54] production.WARNING: [Proxy] Retrying fetch (attempt 2/3) {"url_hash":"16e218b70a465bb9","host":"example.com","delay_ms":1000,"reason":"HTTP 503"}
 
 # Info (verbose only): hash and host, never the full URL
 [2026-01-14 20:39:54] production.INFO: [Proxy] Fetched and cached {"url_hash":"16e218b70a465bb9","host":"example.com","content_type":"image/png","size":12345}
