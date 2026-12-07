@@ -83,6 +83,9 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist
 
+      - name: Install rsvg-convert
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends librsvg2-bin
+
       - name: Create the environment file
         run: cp .env.example .env
 
