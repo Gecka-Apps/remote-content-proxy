@@ -73,7 +73,7 @@ Proxy Cache Information:
   Most recently used entry: 2026-12-07 09:41:02
 ```
 
-`Total items` counts the readable entries, expired ones included; `Total size` adds up every entry file, unreadable ones included. Reading an entry refreshes its modification time, which the last two lines report. With the Redis driver, only the driver and the TTL are shown.
+`Total items` counts the readable entries, expired ones included; `Total size` adds up every entry file, unreadable ones included. Reading an entry refreshes its modification time, which the last two lines report, in UTC like every date the application prints or logs (the timezone is fixed in `config/app.php`). With the Redis driver, only the driver and the TTL are shown.
 
 ### Clear Cache
 
@@ -122,7 +122,7 @@ With `--details`, every removal is listed before the summary, as in `Removed pro
 
 ## Scheduled Tasks
 
-`proxy:cache:maintain` is scheduled daily at 3:00 (`routes/console.php`), with `withoutOverlapping()` and its output appended to `storage/logs/proxy-cache-maintenance.log`. It runs once the Laravel scheduler is in the crontab:
+`proxy:cache:maintain` is scheduled daily at 03:00 UTC (`routes/console.php`; the application timezone is fixed to UTC in `config/app.php`), with `withoutOverlapping()` and its output appended to `storage/logs/proxy-cache-maintenance.log`. It runs once the Laravel scheduler is in the crontab:
 
 ```bash
 * * * * * cd /path/to/project && php artisan schedule:run >> /dev/null 2>&1

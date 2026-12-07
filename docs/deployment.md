@@ -200,7 +200,7 @@ pm.max_requests = 500
 
 ## Scheduled Maintenance
 
-The scheduler runs `proxy:cache:maintain` every day at 3:00: it removes expired, unreadable and orphaned entries, evicts the least recently used entries down to `PROXY_CACHE_MAX_SIZE`, and removes temporary files older than one hour. Add it to the crontab of the user that owns `storage/`:
+The scheduler runs `proxy:cache:maintain` every day at 03:00 UTC: it removes expired, unreadable and orphaned entries, evicts the least recently used entries down to `PROXY_CACHE_MAX_SIZE`, and removes temporary files older than one hour. The application timezone is fixed to UTC in `config/app.php`, whatever the server timezone, so the schedule and the log timestamps are in UTC. Add the scheduler to the crontab of the user that owns `storage/`:
 
 ```bash
 crontab -u www-data -e
