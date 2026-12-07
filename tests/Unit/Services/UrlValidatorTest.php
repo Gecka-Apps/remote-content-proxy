@@ -232,3 +232,55 @@ test('allows no port', function (): void {
     $result = $this->validator->validateUrl('https://example.com/image.png', '93.184.216.34');
     expect($result['valid'])->toBeTrue();
 });
+
+// --- Hosts curl reads as IPv4 literals ---
+
+test('resolve refuses numeric hosts that are not canonical ip literals', function (string $host): void {
+    $result = $this->validator->resolveAndValidateHost("http://{$host}/image.png");
+
+    expect($result['valid'])->toBeFalse();
+    expect($result['reason'])->toContain('numeric');
+})->with([
+    'decimal' => ['2130706433'],
+    'octal' => ['017700000001'],
+    'hex' => ['0x7f000001'],
+    'short form' => ['127.1'],
+    'mixed hex parts' => ['0x7f.0.0.1'],
+    'public decimal' => ['134744072'],
+    'name ending in digits' => ['example.123'],
+    'name ending in hex' => ['foo.0x10'],
+    'bare 0x' => ['foo.0x'],
+    'trailing dot' => ['2130706433.'],
+]);
+
+test('resolve does not treat names with digits as numeric hosts', function (string $host): void {
+    $result = $this->validator->resolveAndValidateHost("http://{$host}/image.png");
+
+    expect($result['reason'] ?? '')->not->toContain('numeric');
+})->with([
+    ['1password.invalid'],
+    ['a1.b2.c3d.invalid'],
+    ['x.0xg.invalid'],
+]);
+
+// --- Trailing dot ---
+
+test('resolve applies blocked domains to fully qualified names', function (string $host): void {
+    $result = $this->validator->resolveAndValidateHost("https://{$host}/image.png");
+
+    expect($result['valid'])->toBeFalse();
+    expect($result['reason'])->toContain('blacklisted');
+})->with([
+    ['evil.com.'],
+    ['sub.evil.com.'],
+    ['localhost.'],
+    ['metadata.google.internal.'],
+    ['evil.com..'],
+]);
+
+test('resolve checks an ip literal with a trailing dot', function (): void {
+    $result = $this->validator->resolveAndValidateHost('http://127.0.0.1./image.png');
+
+    expect($result['valid'])->toBeFalse();
+    expect($result['reason'])->toContain('blocklist');
+});

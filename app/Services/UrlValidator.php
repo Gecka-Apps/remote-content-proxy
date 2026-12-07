@@ -109,6 +109,17 @@ class UrlValidator
             $host = substr($host, 1, -1);
         }
 
+        // "example.com." is the same name as "example.com" to DNS and to cURL
+        $host = rtrim($host, '.');
+
+        if ($host === '') {
+            return [
+                'valid' => false,
+                'reason' => 'Missing or empty host',
+                'details' => [],
+            ];
+        }
+
         // Check for blocked domains first
         $blockedDomain = $this->getBlockedDomainMatch($host);
         if ($blockedDomain !== null) {
@@ -133,6 +144,14 @@ class UrlValidator
                 ];
             }
             return ['valid' => true, 'ip' => $host];
+        }
+
+        if ($this->endsInNumber($host)) {
+            return [
+                'valid' => false,
+                'reason' => 'Host ends in a numeric label but is not a dotted-quad IP address',
+                'details' => ['host' => $host],
+            ];
         }
 
         // Resolve hostname to IP (supports both IPv4 and IPv6)
@@ -161,6 +180,26 @@ class UrlValidator
         }
 
         return ['valid' => true, 'ip' => $resolved['ip']];
+    }
+
+    /**
+     * Whether the last label of a host is a number, the WHATWG URL rule
+     * that makes a host an IPv4 address.
+     *
+     * cURL parses such hosts (2130706433, 0x7f000001, 017700000001, 127.1)
+     * as IPv4 literals and connects to them directly, without consulting
+     * CURLOPT_RESOLVE, so the DNS pin would not apply. Called after
+     * FILTER_VALIDATE_IP has turned down the dotted-quad form.
+     *
+     * @param string $host The lowercase host, without trailing dot
+     * @return bool True if the last label is all digits or starts with 0x
+     */
+    private function endsInNumber(string $host): bool
+    {
+        $labels = explode('.', $host);
+        $last = end($labels);
+
+        return preg_match('/^(?:[0-9]+|0x[0-9a-f]*)$/', $last) === 1;
     }
 
     /**
