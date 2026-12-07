@@ -49,16 +49,18 @@ class ImageCache
     /**
      * Initialize the image cache service from configuration.
      *
+     * Values set through the environment arrive as strings, hence the casts.
+     *
      * @return void
      */
     public function __construct()
     {
-        $this->enabled = config('proxy.cache.enabled');
-        $this->driver = config('proxy.cache.driver');
-        $this->ttl = config('proxy.cache.ttl');
-        $this->cachePath = config('proxy.cache.path');
-        $this->maxCacheSize = config('proxy.cache.max_size');
-        $this->cleanupThreshold = config('proxy.cache.cleanup_threshold');
+        $this->enabled = (bool) config('proxy.cache.enabled');
+        $this->driver = (string) config('proxy.cache.driver');
+        $this->ttl = (int) config('proxy.cache.ttl');
+        $this->cachePath = (string) config('proxy.cache.path');
+        $this->maxCacheSize = (int) config('proxy.cache.max_size');
+        $this->cleanupThreshold = (int) config('proxy.cache.cleanup_threshold');
 
         $this->ensureCacheDirectoryExists();
     }

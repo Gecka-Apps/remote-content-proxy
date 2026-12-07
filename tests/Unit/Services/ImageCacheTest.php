@@ -35,6 +35,17 @@ test('constructor creates cache directory', function (): void {
     expect($this->cachePath)->toBeDirectory();
 });
 
+test('constructor accepts numbers given as strings by the environment', function (): void {
+    Config::set('proxy.cache.ttl', '7200');
+    Config::set('proxy.cache.max_size', '1048576');
+    Config::set('proxy.cache.cleanup_threshold', '80');
+
+    $cache = new ImageCache();
+
+    expect($cache->getTtl())->toBe(7200);
+    expect($cache->getMaxSize())->toBe(1048576);
+});
+
 test('get driver returns configured driver', function (): void {
     $cache = new ImageCache();
 
