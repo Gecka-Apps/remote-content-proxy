@@ -49,7 +49,7 @@ class UrlValidator
      *
      * @var array<string, string>
      */
-    public const DEFAULT_BLOCKED_RANGES = [
+    public const array DEFAULT_BLOCKED_RANGES = [
         '0.0.0.0/8' => 'this-network range',
         '10.0.0.0/8' => 'private range (RFC1918)',
         '100.64.0.0/10' => 'shared address space (CGNAT, RFC6598)',

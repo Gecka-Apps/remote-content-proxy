@@ -63,6 +63,7 @@ final class BoundedStream implements StreamInterface
      * @param string $string The bytes to store
      * @return int Bytes stored, zero once the limit is hit
      */
+    #[\Override]
     public function write($string): int
     {
         if ($this->exceeded || $this->written + strlen($string) > $this->limit) {
