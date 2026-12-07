@@ -23,6 +23,7 @@ use Sabberworm\CSS\Settings as CssSettings;
 use Sabberworm\CSS\Value\CSSFunction;
 use Sabberworm\CSS\Value\CSSString;
 use Sabberworm\CSS\Value\RuleValueList;
+use Sabberworm\CSS\Value\Size;
 use Sabberworm\CSS\Value\URL;
 
 /**
@@ -64,6 +65,17 @@ class ContentSanitizer
         'javascript:',
         'vbscript:',
     ];
+
+    /** @var array<int, string> CSS functions whose quoted string arguments are URLs */
+    private const URL_STRING_FUNCTIONS = [
+        'image-set',
+        '-webkit-image-set',
+        'image',
+        'src',
+    ];
+
+    /** @var array<int, string> Resolution units the CSS parser does not recognise */
+    private const RESOLUTION_UNITS = ['x', 'dppx', 'dpi', 'dpcm'];
 
     /**
      * Sanitize content based on its MIME type.
@@ -283,33 +295,83 @@ class ContentSanitizer
      * For external http/https URLs: rewrites them to pass through the proxy
      * (if a proxy base URL is configured) or replaces with "about:invalid".
      * Safe data URIs (data:image/*, data:font/*) and fragment references (#id)
-     * are preserved unchanged.
+     * are preserved unchanged. Inside the functions of URL_STRING_FUNCTIONS a
+     * quoted string is a URL too and gets the same treatment.
      *
-     * @param mixed $value The CSS value to sanitize in-place
+     * @param mixed $value          The CSS value to sanitize in-place
+     * @param bool  $stringsAreUrls Whether a quoted string at this level is a URL
      * @return void
      */
-    private function sanitizeValue(mixed $value): void
+    private function sanitizeValue(mixed $value, bool $stringsAreUrls = false): void
     {
         if ($value instanceof URL) {
             $urlString = $this->extractUrlString($value);
             if (!$this->isSafeUrl($urlString)) {
-                $proxyUrl = $this->rewriteToProxyUrl($urlString);
-                $value->setURL(new CSSString($proxyUrl ?? 'about:invalid'));
+                $value->setURL(new CSSString($this->rewriteToProxyUrl($urlString) ?? 'about:invalid'));
+            }
+            return;
+        }
+
+        if ($stringsAreUrls && $value instanceof CSSString) {
+            if (!$this->isSafeUrl($value->getString())) {
+                $value->setString($this->rewriteToProxyUrl($value->getString()) ?? 'about:invalid');
             }
             return;
         }
 
         if ($value instanceof CSSFunction) {
+            $stringsAreUrls = in_array(strtolower($value->getName()), self::URL_STRING_FUNCTIONS, true);
             foreach ($value->getArguments() as $arg) {
-                $this->sanitizeValue($arg);
+                $this->sanitizeValue($arg, $stringsAreUrls);
             }
             return;
         }
 
         if ($value instanceof RuleValueList) {
+            $this->joinResolutionUnits($value);
             foreach ($value->getListComponents() as $component) {
-                $this->sanitizeValue($component);
+                $this->sanitizeValue($component, $stringsAreUrls);
             }
+        }
+    }
+
+    /**
+     * Put back together a number and a resolution unit the parser split.
+     *
+     * The parser does not know the resolution units, so "2x" comes out as the
+     * number 2 followed by the identifier "x", rendered "2 x", which breaks
+     * image-set(). No CSS keyword is spelled like these units, so a unitless
+     * number followed by one of them in a space-separated list is one value.
+     *
+     * @param RuleValueList $list The list to repair in place
+     * @return void
+     */
+    private function joinResolutionUnits(RuleValueList $list): void
+    {
+        if ($list->getListSeparator() !== ' ') {
+            return;
+        }
+
+        $components = $list->getListComponents();
+        $joined = [];
+
+        for ($i = 0, $count = count($components); $i < $count; $i++) {
+            $component = $components[$i];
+            $next = $components[$i + 1] ?? null;
+
+            if ($component instanceof Size && $component->getUnit() === null
+                && is_string($next) && in_array(strtolower($next), self::RESOLUTION_UNITS, true)
+            ) {
+                $joined[] = new Size($component->getSize(), strtolower($next));
+                $i++;
+                continue;
+            }
+
+            $joined[] = $component;
+        }
+
+        if (count($joined) !== count($components)) {
+            $list->setListComponents($joined);
         }
     }
 

@@ -326,6 +326,41 @@ test('css mixed safe and external urls with proxy', function (): void {
     expect($result)->toContain('data:image/png');
 });
 
+// --- URLs given as strings ---
+
+test('css rewrites string urls of image functions', function (string $css, string $url): void {
+    $result = $this->sanitizerWithProxy->sanitize($css, 'text/css');
+    expect($result)->not->toBeNull();
+    expect($result)->not->toContain('evil.test');
+    expect($result)->toContain($this->proxyBaseUrl . '/i/' . base64url($url));
+})->with([
+    'image-set' => ['a{background:image-set("https://evil.test/a.png" 1x)}', 'https://evil.test/a.png'],
+    '-webkit-image-set' => ['a{background:-webkit-image-set("https://evil.test/a.png" 2x)}', 'https://evil.test/a.png'],
+    'image' => ['a{background:image("https://evil.test/a.png")}', 'https://evil.test/a.png'],
+    'protocol-relative' => ['a{background:image-set("//evil.test/a.png" 1x)}', 'https://evil.test/a.png'],
+]);
+
+test('css replaces string urls of image functions without a proxy', function (): void {
+    $result = $this->sanitizer->sanitize('a{background:image-set("https://evil.test/a.png" 1x, "/b.png" 2x)}', 'text/css');
+    expect($result)->not->toContain('evil.test')->not->toContain('/b.png')->toContain('about:invalid');
+});
+
+test('css leaves strings outside image functions alone', function (): void {
+    $result = $this->sanitizerWithProxy->sanitize('a::before{content:"https://example.com/"}', 'text/css');
+    expect($result)->toContain('content:"https://example.com/"');
+});
+
+test('css keeps resolution units of image-set candidates attached', function (): void {
+    $css = 'a{background:image-set(url(data:image/png;base64,AA) 1x, url(data:image/png;base64,BB) 2dppx, url(data:image/png;base64,CC) 1.5x)}';
+    $result = $this->sanitizer->sanitize($css, 'text/css');
+    expect($result)->toContain(') 1x,')->toContain(') 2dppx,')->toContain(') 1.5x)');
+});
+
+test('css keeps a number followed by a keyword apart', function (): void {
+    $result = $this->sanitizer->sanitize('a{margin:0 auto}', 'text/css');
+    expect($result)->toContain('margin:0 auto');
+});
+
 // --- Nested blocks ---
 
 test('css sanitizes urls inside keyframes', function (string $css): void {
