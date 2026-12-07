@@ -52,6 +52,45 @@ test('rejects empty svg', function (): void {
     expect($result)->toBeNull();
 });
 
+test('svg rejects a document whose root is not svg', function (string $xml): void {
+    expect($this->sanitizer->sanitize($xml, 'image/svg+xml'))->toBeNull();
+})->with([
+    'html root' => '<?xml version="1.0"?><html><body/></html>',
+    'bare element' => '<foo/>',
+    'svg in a foreign namespace' => '<svg xmlns="http://example.com/x"><rect/></svg>',
+]);
+
+test('svg removes remote references', function (string $svg): void {
+    $result = $this->sanitizer->sanitize($svg, 'image/svg+xml');
+    expect($result)->not->toBeNull();
+    expect($result)->toContain('<svg');
+    expect($result)->not->toContain('evil.test');
+})->with([
+    'image href' => '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.test/a.png"/></svg>',
+    'image xlink:href' => '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+        . '<image xlink:href="https://evil.test/a.png"/></svg>',
+    'protocol-relative href' => '<svg xmlns="http://www.w3.org/2000/svg"><image href="//evil.test/a.png"/></svg>',
+    'pattern href' => '<svg xmlns="http://www.w3.org/2000/svg"><pattern href="https://evil.test/p.svg#p"/></svg>',
+    'style element import' => '<svg xmlns="http://www.w3.org/2000/svg">'
+        . '<style>@import "https://evil.test/a.css"; rect{fill:red}</style><rect/></svg>',
+    'style element url' => '<svg xmlns="http://www.w3.org/2000/svg">'
+        . '<style>rect{fill:url(https://evil.test/a.png)}</style><rect/></svg>',
+    'style element image-set' => '<svg xmlns="http://www.w3.org/2000/svg">'
+        . '<style>rect{background:image-set("https://evil.test/a.png" 1x)}</style><rect/></svg>',
+    'style attribute' => '<svg xmlns="http://www.w3.org/2000/svg">'
+        . '<rect style="fill:red;background:url(https://evil.test/a.png)"/></svg>',
+    'presentation attributes' => '<svg xmlns="http://www.w3.org/2000/svg">'
+        . '<rect filter="url(https://evil.test/f.svg#f)" fill="url(https://evil.test/f.svg#g)"/></svg>',
+    'link' => '<svg xmlns="http://www.w3.org/2000/svg"><a href="https://evil.test/"><rect/></a></svg>',
+]);
+
+test('svg keeps local references', function (): void {
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"/></defs>'
+        . '<rect fill="url(#g)"/></svg>';
+    $result = $this->sanitizer->sanitize($svg, 'image/svg+xml');
+    expect($result)->toContain('fill="url(#g)"');
+});
+
 // --- CSS basic sanitization ---
 
 test('valid css passes', function (): void {
