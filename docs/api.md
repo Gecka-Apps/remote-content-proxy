@@ -14,7 +14,7 @@ Returns the service name, the version from `composer.json` and a status, as JSON
 ```json
 {
   "name": "Remote Content Proxy",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "status": "ok"
 }
 ```
