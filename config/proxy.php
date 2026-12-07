@@ -144,11 +144,12 @@ return [
     | Request Timeout
     |--------------------------------------------------------------------------
     |
-    | Timeout in seconds for fetching remote images.
+    | Timeout in seconds for one attempt, from connection to the last byte of
+    | the body. cURL reads 0 as no timeout, so values below 1 count as 1.
     | Default: 10 seconds
     |
     */
-    'timeout' => $envInt('PROXY_TIMEOUT', 10),
+    'timeout' => max(1, $envInt('PROXY_TIMEOUT', 10)),
 
     /*
     |--------------------------------------------------------------------------
@@ -157,10 +158,11 @@ return [
     |
     | Timeout in seconds for initial connection (includes SSL handshake).
     | Some servers (like IBM) may need longer connection times.
+    | Values below 1 count as 1, as for the request timeout.
     | Default: 10 seconds
     |
     */
-    'connect_timeout' => $envInt('PROXY_CONNECT_TIMEOUT', 10),
+    'connect_timeout' => max(1, $envInt('PROXY_CONNECT_TIMEOUT', 10)),
 
     /*
     |--------------------------------------------------------------------------

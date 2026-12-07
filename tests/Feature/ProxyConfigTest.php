@@ -141,6 +141,13 @@ test('max retries below one counts as one', function (string $raw): void {
     expect(proxyConfigFromEnv(['PROXY_MAX_RETRIES' => $raw])['max_retries'])->toBe(1);
 })->with(['0', '-3']);
 
+test('timeouts below one count as one', function (string $raw): void {
+    $config = proxyConfigFromEnv(['PROXY_TIMEOUT' => $raw, 'PROXY_CONNECT_TIMEOUT' => $raw]);
+
+    expect($config['timeout'])->toBe(1)
+        ->and($config['connect_timeout'])->toBe(1);
+})->with(['0', '-5']);
+
 test('zero max retries still sends the request once', function (): void {
     Sleep::fake();
     Config::set('proxy.require_api_key', false);
