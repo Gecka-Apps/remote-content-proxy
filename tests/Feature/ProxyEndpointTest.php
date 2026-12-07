@@ -637,6 +637,34 @@ function captureLogs(callable $callback): array
     return $records;
 }
 
+test('the default configuration logs a hash and the host, not the url', function (): void {
+    Sleep::fake();
+    Config::set('proxy.logging.level', 'normal');
+    Config::set('proxy.max_retries', 2);
+
+    Http::fake([
+        'example.com/*' => Http::response('Server Error', 503),
+    ]);
+
+    $records = [];
+    Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$records): void {
+        $records[] = $event;
+    });
+
+    $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/private-token-4242/a.png'))
+        ->assertStatus(502);
+
+    expect(array_map(fn(MessageLogged $r) => $r->level, $records))->toBe(['warning', 'error']);
+    foreach ($records as $record) {
+        expect($record->context)
+            ->toHaveKey('url_hash')
+            ->toHaveKey('host', 'example.com')
+            ->not->toHaveKey('url');
+        expect($record->message . json_encode($record->context))->not->toContain('private-token-4242');
+    }
+});
+
 test('cURL errors keep the url out of the log when full url logging is off', function (): void {
     Sleep::fake();
     Config::set('proxy.logging.level', 'normal');

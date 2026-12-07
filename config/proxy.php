@@ -376,13 +376,14 @@ return [
     | - 'normal': Log errors and warnings (retries, redirects, content issues)
     | - 'verbose': Log everything including successful fetches and cache hits
     |
-    | When log_full_url is true, the full URL is logged on errors for debugging.
-    | When false, only a hash is logged (safer for production with sensitive URLs).
+    | By default, errors and warnings carry a hash of the URL and its host,
+    | never the URL itself, which may hold tokens or personal data.
+    | PROXY_LOG_FULL_URL=true adds the full URL, for debugging.
     |
     */
     'logging' => [
         'level' => env('PROXY_LOG_LEVEL', 'normal'),
-        'log_full_url_on_error' => $envBool('PROXY_LOG_FULL_URL', true),
+        'log_full_url_on_error' => $envBool('PROXY_LOG_FULL_URL', false),
     ],
 
     /*
