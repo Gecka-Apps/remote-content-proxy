@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - PHP 8.3+ with extensions: `curl`, `dom`, `fileinfo`, `libxml`, `mbstring`, `openssl`, `pdo_sqlite` (or `pdo_mysql`)
-- A web server: Nginx (recommended) or Apache 2.4+
+- A web server: Nginx (recommended) or Apache 2.4.10+, with PHP-FPM
 - Git and Composer
 
 ## Installation
@@ -161,7 +161,7 @@ nginx -t && systemctl reload nginx
 
 ## Apache
 
-Apache 2.4+ with `mod_rewrite` enabled. The `.htaccess` file in `public/` handles URL rewriting automatically.
+Apache 2.4.10 or later, with `mod_rewrite` for the `.htaccess` file in `public/`, which handles URL rewriting and passes the `Authorization` header to PHP, and `mod_proxy_fcgi` to hand PHP files to PHP-FPM.
 
 ```apache
 <VirtualHost *:80>
@@ -183,6 +183,11 @@ Apache 2.4+ with `mod_rewrite` enabled. The `.htaccess` file in `public/` handle
         Require all granted
     </Directory>
 
+    # PHP through the dedicated PHP-FPM pool (see PHP-FPM Tuning)
+    <FilesMatch "\.php$">
+        SetHandler "proxy:unix:/run/php/php8.4-fpm-proxy.sock|fcgi://localhost"
+    </FilesMatch>
+
     # Deny access to non-public directories
     <DirectoryMatch "^/var/www/remote-content-proxy/(app|bootstrap|config|database|routes|storage|vendor)">
         Require all denied
@@ -196,7 +201,7 @@ Apache 2.4+ with `mod_rewrite` enabled. The `.htaccess` file in `public/` handle
 Enable required modules and the site:
 
 ```bash
-a2enmod rewrite ssl
+a2enmod rewrite ssl proxy proxy_fcgi
 a2ensite remote-content-proxy
 apachectl configtest && systemctl reload apache2
 ```
