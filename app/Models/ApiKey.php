@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -33,6 +35,8 @@ use Illuminate\Database\Eloquent\Model;
  * @copyright 2026 Gecka
  * @license AGPL-3.0-or-later
  */
+#[Fillable(['name', 'key', 'rate_limit', 'last_used_at', 'revoked_at'])]
+#[Hidden(['key'])]
 class ApiKey extends Model
 {
     /** Largest rate limit the unsigned INT column holds on MariaDB and MySQL */
@@ -43,25 +47,12 @@ class ApiKey extends Model
 
     /** @var string|null Plaintext key, only available immediately after generate() */
     private ?string $plainKey = null;
-    /** @var array<int, string> */
-    protected $fillable = [
-        'name',
-        'key',
-        'rate_limit',
-        'last_used_at',
-        'revoked_at',
-    ];
 
     /** @var array<string, string> */
     protected $casts = [
         'rate_limit' => 'integer',
         'last_used_at' => 'datetime',
         'revoked_at' => 'datetime',
-    ];
-
-    /** @var array<int, string> */
-    protected $hidden = [
-        'key',
     ];
 
     /**

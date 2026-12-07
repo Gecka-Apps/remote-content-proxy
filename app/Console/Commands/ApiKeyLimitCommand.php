@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\ApiKey;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 /**
@@ -23,16 +25,12 @@ use Illuminate\Console\Command;
  * @copyright 2026 Gecka
  * @license AGPL-3.0-or-later
  */
+#[Signature('apikey:limit
+    {id : The ID of the API key}
+    {max : Requests per window for this key, or "default" to use the global limit}')]
+#[Description('Set the rate limit of an API key')]
 class ApiKeyLimitCommand extends Command
 {
-    /** @var string */
-    protected $signature = 'apikey:limit
-                            {id : The ID of the API key}
-                            {max : Requests per window for this key, or "default" to use the global limit}';
-
-    /** @var string */
-    protected $description = 'Set the rate limit of an API key';
-
     /**
      * Execute the console command.
      *

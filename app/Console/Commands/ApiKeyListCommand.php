@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\ApiKey;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 /**
@@ -24,14 +26,10 @@ use Illuminate\Console\Command;
  * @copyright 2026 Gecka
  * @license AGPL-3.0-or-later
  */
+#[Signature('apikey:list {--revoked : Show only revoked keys} {--all : Show all keys including revoked}')]
+#[Description('List all API keys')]
 class ApiKeyListCommand extends Command
 {
-    /** @var string */
-    protected $signature = 'apikey:list {--revoked : Show only revoked keys} {--all : Show all keys including revoked}';
-
-    /** @var string */
-    protected $description = 'List all API keys';
-
     /**
      * Execute the console command.
      *

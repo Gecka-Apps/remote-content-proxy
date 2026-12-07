@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\ApiKey;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 /**
@@ -24,16 +26,12 @@ use Illuminate\Console\Command;
  * @copyright 2026 Gecka
  * @license AGPL-3.0-or-later
  */
+#[Signature('apikey:create
+    {name : A descriptive name for this API key}
+    {--rate-limit= : Requests per window for this key (default: the global PROXY_RATE_LIMIT_MAX_REQUESTS)}')]
+#[Description('Create a new API key')]
 class ApiKeyCreateCommand extends Command
 {
-    /** @var string */
-    protected $signature = 'apikey:create
-                            {name : A descriptive name for this API key}
-                            {--rate-limit= : Requests per window for this key (default: the global PROXY_RATE_LIMIT_MAX_REQUESTS)}';
-
-    /** @var string */
-    protected $description = 'Create a new API key';
-
     /**
      * Execute the console command.
      *
