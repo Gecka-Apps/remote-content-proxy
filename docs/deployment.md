@@ -111,8 +111,9 @@ server {
 }
 
 server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
     server_name proxy.example.com;
 
     root /var/www/remote-content-proxy/public;
@@ -123,8 +124,8 @@ server {
 
     charset utf-8;
 
-    # Security: deny access to dotfiles
-    location ~ /\. {
+    # Security: deny access to dotfiles, except /.well-known/ (ACME challenges)
+    location ~ /\.(?!well-known).* {
         deny all;
     }
 
@@ -138,14 +139,16 @@ server {
     error_page 404 /index.php;
 
     location ~ \.php$ {
-        fastcgi_pass unix:/run/php/php-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.4-fpm-proxy.sock;
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
         include fastcgi_params;
     }
 }
 ```
 
-Adjust `fastcgi_pass` to match your PHP-FPM socket path. Common values:
+`http2 on;` needs nginx 1.25.1 or later, where the `http2` parameter of `listen` is deprecated; on an older nginx, drop that line and write `listen 443 ssl http2;` instead.
+
+`fastcgi_pass` points to the socket of the dedicated pool described in [PHP-FPM Tuning](#php-fpm-tuning). Without that pool, use the socket of the distribution's default pool:
 - Debian/Ubuntu: `unix:/run/php/php8.4-fpm.sock` (or `php8.3-fpm.sock`, `php8.5-fpm.sock`)
 - RHEL/Rocky: `unix:/run/php-fpm/www.sock`
 - TCP fallback: `127.0.0.1:9000`
@@ -200,13 +203,13 @@ apachectl configtest && systemctl reload apache2
 
 ## PHP-FPM Tuning
 
-For a dedicated proxy instance, a small pool is sufficient. Example `/etc/php/8.4/fpm/pool.d/proxy.conf`:
+A dedicated pool keeps the proxy's workers apart from other sites. Example `/etc/php/8.4/fpm/pool.d/proxy.conf`, whose `listen` socket is the one the Nginx and Apache examples use:
 
 ```ini
 [proxy]
 user = www-data
 group = www-data
-listen = /run/php/php-fpm-proxy.sock
+listen = /run/php/php8.4-fpm-proxy.sock
 listen.owner = www-data
 listen.group = www-data
 
@@ -219,6 +222,8 @@ pm.max_spare_servers = 4
 ; Recycle workers to prevent memory leaks
 pm.max_requests = 500
 ```
+
+Size the pool from what one request costs. A cache miss holds its worker for the whole fetch, up to `PROXY_TOTAL_TIMEOUT` (30 s by default) when the remote server is slow, so `pm.max_children` bounds how many slow resources can be fetched at once before other requests queue. The worker also holds the whole body in memory, up to `PROXY_MAX_VIDEO_SIZE` for a video, with copies made while it is checked, cached and sent: `memory_limit` must leave room for several copies of the largest body, and the server's memory for `pm.max_children` workers doing so at the same time.
 
 ## Scheduled Maintenance
 
