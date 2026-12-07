@@ -13,6 +13,8 @@ php artisan apikey:create "Webmail" --rate-limit=5000
 
 Creates a new API key. The key is displayed only once and cannot be retrieved later.
 
+The name is trimmed and must be non-empty, at most 255 characters. `--rate-limit` takes a number of requests per window from 1 to 4294967295.
+
 ### Set the Rate Limit of an API Key
 
 ```bash
@@ -23,7 +25,7 @@ php artisan apikey:limit <id> 5000
 php artisan apikey:limit <id> default
 ```
 
-The window length (`PROXY_RATE_LIMIT_WINDOW`) is the same for every key.
+The limit is a number from 1 to 4294967295. The window length (`PROXY_RATE_LIMIT_WINDOW`) is the same for every key.
 
 ### List API Keys
 
@@ -42,9 +44,12 @@ php artisan apikey:list --all
 
 ```bash
 php artisan apikey:revoke <id>
+
+# Without confirmation, for scripts
+php artisan apikey:revoke <id> --force
 ```
 
-Revokes an API key by its ID. Requires confirmation.
+Revokes an API key by its ID, after confirmation unless `--force` is given. Without `--force`, a run that cannot read a confirmation (`-n`, cron, ssh without a terminal) fails with exit code 1 and leaves the key active.
 
 ## Cache Management
 
