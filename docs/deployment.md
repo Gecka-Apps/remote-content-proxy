@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- PHP 8.2+ with extensions: `curl`, `dom`, `fileinfo`, `libxml`, `mbstring`, `openssl`, `pdo_sqlite` (or `pdo_mysql`)
+- PHP 8.3+ with extensions: `curl`, `dom`, `fileinfo`, `libxml`, `mbstring`, `openssl`, `pdo_sqlite` (or `pdo_mysql`)
 - A web server: Nginx (recommended) or Apache 2.4+
 - Git and Composer
 
@@ -47,7 +47,7 @@ git checkout X.Y.Z
 composer install --no-dev --optimize-autoloader
 php artisan migrate --force
 php artisan optimize
-systemctl reload php8.2-fpm
+systemctl reload php8.4-fpm
 ```
 
 `php artisan optimize` rebuilds the configuration and route caches for the new code; the PHP-FPM reload drops the opcache so the new files are actually executed. Adjust the service name to the PHP version in use.
@@ -116,7 +116,7 @@ server {
 ```
 
 Adjust `fastcgi_pass` to match your PHP-FPM socket path. Common values:
-- Debian/Ubuntu: `unix:/run/php/php8.2-fpm.sock` (or `php8.3-fpm.sock`, `php8.4-fpm.sock`)
+- Debian/Ubuntu: `unix:/run/php/php8.4-fpm.sock` (or `php8.3-fpm.sock`, `php8.5-fpm.sock`)
 - RHEL/Rocky: `unix:/run/php-fpm/www.sock`
 - TCP fallback: `127.0.0.1:9000`
 
@@ -170,7 +170,7 @@ apachectl configtest && systemctl reload apache2
 
 ## PHP-FPM Tuning
 
-For a dedicated proxy instance, a small pool is sufficient. Example `/etc/php/8.2/fpm/pool.d/proxy.conf`:
+For a dedicated proxy instance, a small pool is sufficient. Example `/etc/php/8.4/fpm/pool.d/proxy.conf`:
 
 ```ini
 [proxy]

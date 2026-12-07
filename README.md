@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Gecka-Apps/remote-content-proxy)](https://github.com/Gecka-Apps/remote-content-proxy/releases/latest)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![Laravel](https://img.shields.io/badge/Laravel-12-FF2D20)](https://laravel.com)
-[![PHP](https://img.shields.io/badge/PHP-8.2+-777BB4)](https://php.net)
+[![PHP](https://img.shields.io/badge/PHP-8.3+-777BB4)](https://php.net)
 
 Secure remote content proxy for email clients.
 
@@ -24,7 +24,7 @@ Remote Content Proxy is a server that safely loads remote images, CSS, fonts, an
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - Extensions: `curl`, `dom`, `fileinfo`, `libxml`, `mbstring`, `openssl`
 - Database: `pdo_sqlite` or `pdo_mysql` (depending on your DB driver)
 - Git and Composer
