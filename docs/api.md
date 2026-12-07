@@ -86,6 +86,10 @@ The proxy uses URL-safe Base64 encoding:
 3. Replace `/` with `_`
 4. Remove padding `=`
 
+A segment that keeps its padding, or holds the standard Base64 `+` or `/`, does not match the route and gets the `404` page, not a `400`.
+
+The decoded URL must be plain ASCII: a space or any non-ASCII character in it gets `400`. Percent-encode the path and the query, and convert an internationalized host name to Punycode (`xn--…`), before encoding. Do not leave whitespace or control characters around the URL either: a leading one gets `400`, a trailing one is percent-encoded by the HTTP client and sent to the remote server as part of the URL.
+
 **Example:**
 
 ```php
@@ -109,6 +113,8 @@ function encodeUrl(url) {
         .replace(/=+$/, '');
 }
 ```
+
+`btoa()` only accepts characters up to U+00FF and throws on anything else, which a URL prepared as above never contains.
 
 **Full Request Example:**
 
