@@ -59,7 +59,8 @@ class ProxyServiceProvider extends ServiceProvider
      * Bootstrap application services.
      *
      * Configures the 'proxy' rate limiter, keyed on the validated API key
-     * when the request carries one and on the client IP otherwise. A key
+     * when the request carries one and on the client address otherwise
+     * (the /64 prefix for IPv6, see addressBucket()). A key
      * may carry its own allowance, the window and the fallback allowance
      * come from the proxy configuration.
      *
@@ -76,12 +77,38 @@ class ProxyServiceProvider extends ServiceProvider
             // anything else shares the caller's IP bucket, so a made-up
             // header cannot open a fresh allowance on every request.
             $apiKey = ValidateApiKey::resolve($request);
-            $bucket = $apiKey !== null ? 'key:' . $apiKey->getKey() : 'ip:' . $request->ip();
+            $bucket = $apiKey !== null ? 'key:' . $apiKey->getKey() : self::addressBucket($request->ip());
 
             $maxRequests = $apiKey?->rate_limit ?? (int) config('proxy.rate_limit.max_requests');
             $windowSeconds = max(1, (int) config('proxy.rate_limit.window_seconds'));
 
             return new Limit(key: $bucket, maxAttempts: $maxRequests, decaySeconds: $windowSeconds);
         });
+    }
+
+    /**
+     * Rate limiter bucket for a client without a valid API key.
+     *
+     * An IPv6 subscriber is routinely given a whole /64 and can pick any
+     * address in it, so IPv6 clients are bucketed by their /64 prefix. An
+     * IPv4-mapped address (::ffff:a.b.c.d, seen on dual-stack sockets)
+     * counts as the IPv4 address it carries, which keeps its own bucket.
+     *
+     * @param string|null $ip The client address as resolved by the request
+     * @return string The bucket key
+     */
+    private static function addressBucket(?string $ip): string
+    {
+        if ($ip === null || filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            return 'ip:' . $ip;
+        }
+
+        $packed = inet_pton($ip);
+
+        if (str_starts_with($packed, str_repeat("\0", 10) . "\xff\xff")) {
+            return 'ip:' . inet_ntop(substr($packed, 12));
+        }
+
+        return 'ip:' . inet_ntop(substr($packed, 0, 8) . str_repeat("\0", 8)) . '/64';
     }
 }
