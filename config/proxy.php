@@ -6,6 +6,38 @@
  * @license AGPL-3.0-or-later
  */
 
+// Values from .env arrive as strings, while the services read them into
+// int and bool typed properties under strict_types. An unset, empty or
+// unparsable value falls back to the default.
+$envInt = static function (string $key, int $default): int {
+    $value = env($key);
+
+    if (is_int($value)) {
+        return $value;
+    }
+
+    if (!is_string($value)) {
+        return $default;
+    }
+
+    return filter_var(trim($value), FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE) ?? $default;
+};
+
+// Accepts true/false, 1/0, on/off and yes/no.
+$envBool = static function (string $key, bool $default): bool {
+    $value = env($key);
+
+    if (is_bool($value)) {
+        return $value;
+    }
+
+    if (!is_string($value) || trim($value) === '') {
+        return $default;
+    }
+
+    return filter_var(trim($value), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $default;
+};
+
 return [
     /*
     |--------------------------------------------------------------------------
@@ -13,10 +45,11 @@ return [
     |--------------------------------------------------------------------------
     |
     | Set to true to require API key authentication for all proxy requests.
-    | Set to false to allow open access without authentication.
+    | Only an explicit false value (false, 0, off, no) allows open access;
+    | an empty or unrecognised value keeps authentication required.
     |
     */
-    'require_api_key' => env('PROXY_REQUIRE_API_KEY', true),
+    'require_api_key' => $envBool('PROXY_REQUIRE_API_KEY', true),
 
     /*
     |--------------------------------------------------------------------------
@@ -91,8 +124,8 @@ return [
     | Videos default: 50 MB (50 * 1024 * 1024)
     |
     */
-    'max_file_size' => env('PROXY_MAX_FILE_SIZE', 10 * 1024 * 1024),
-    'max_video_size' => env('PROXY_MAX_VIDEO_SIZE', 50 * 1024 * 1024),
+    'max_file_size' => $envInt('PROXY_MAX_FILE_SIZE', 10 * 1024 * 1024),
+    'max_video_size' => $envInt('PROXY_MAX_VIDEO_SIZE', 50 * 1024 * 1024),
 
     /*
     |--------------------------------------------------------------------------
@@ -103,7 +136,7 @@ return [
     | Default: 10 seconds
     |
     */
-    'timeout' => env('PROXY_TIMEOUT', 10),
+    'timeout' => $envInt('PROXY_TIMEOUT', 10),
 
     /*
     |--------------------------------------------------------------------------
@@ -115,7 +148,7 @@ return [
     | Default: 10 seconds
     |
     */
-    'connect_timeout' => env('PROXY_CONNECT_TIMEOUT', 10),
+    'connect_timeout' => $envInt('PROXY_CONNECT_TIMEOUT', 10),
 
     /*
     |--------------------------------------------------------------------------
@@ -126,18 +159,19 @@ return [
     | bytes per second for low_speed_time seconds, the transfer is aborted.
     |
     */
-    'low_speed_limit' => env('PROXY_LOW_SPEED_LIMIT', 1000), // bytes per second
-    'low_speed_time' => env('PROXY_LOW_SPEED_TIME', 10), // seconds
+    'low_speed_limit' => $envInt('PROXY_LOW_SPEED_LIMIT', 1000), // bytes per second
+    'low_speed_time' => $envInt('PROXY_LOW_SPEED_TIME', 10), // seconds
 
     /*
     |--------------------------------------------------------------------------
     | Retry Configuration
     |--------------------------------------------------------------------------
     |
-    | Number of retry attempts for failed image fetches with exponential backoff.
+    | Number of attempts per request, with exponential backoff between them.
+    | Values below 1 count as 1: the request is always sent once.
     |
     */
-    'max_retries' => env('PROXY_MAX_RETRIES', 3),
+    'max_retries' => max(1, $envInt('PROXY_MAX_RETRIES', 3)),
 
     /*
     |--------------------------------------------------------------------------
@@ -311,9 +345,9 @@ return [
     |
     */
     'rate_limit' => [
-        'enabled' => env('PROXY_RATE_LIMIT_ENABLED', true),
-        'max_requests' => env('PROXY_RATE_LIMIT_MAX_REQUESTS', 100), // requests per window
-        'window_seconds' => env('PROXY_RATE_LIMIT_WINDOW', 60), // time window in seconds
+        'enabled' => $envBool('PROXY_RATE_LIMIT_ENABLED', true),
+        'max_requests' => $envInt('PROXY_RATE_LIMIT_MAX_REQUESTS', 100), // requests per window
+        'window_seconds' => $envInt('PROXY_RATE_LIMIT_WINDOW', 60), // time window in seconds
     ],
 
     /*
@@ -334,7 +368,7 @@ return [
     */
     'logging' => [
         'level' => env('PROXY_LOG_LEVEL', 'normal'),
-        'log_full_url_on_error' => env('PROXY_LOG_FULL_URL', true),
+        'log_full_url_on_error' => $envBool('PROXY_LOG_FULL_URL', true),
     ],
 
     /*
@@ -350,12 +384,12 @@ return [
     |
     */
     'cache' => [
-        'enabled' => env('PROXY_CACHE_ENABLED', true),
+        'enabled' => $envBool('PROXY_CACHE_ENABLED', true),
         'driver' => env('PROXY_CACHE_DRIVER', 'file'), // 'file' or 'redis'
-        'ttl' => env('PROXY_CACHE_TTL', 86400), // 24 hours in seconds
+        'ttl' => $envInt('PROXY_CACHE_TTL', 86400), // 24 hours in seconds
         'path' => env('PROXY_CACHE_PATH', storage_path('app/proxy-cache')),
-        'max_size' => env('PROXY_CACHE_MAX_SIZE', 100 * 1024 * 1024), // 100 MB
-        'cleanup_threshold' => env('PROXY_CACHE_CLEANUP_THRESHOLD', 90), // Start cleanup at 90% capacity
-        'respect_client_cache_headers' => env('PROXY_CACHE_RESPECT_CLIENT_HEADERS', false),
+        'max_size' => $envInt('PROXY_CACHE_MAX_SIZE', 100 * 1024 * 1024), // 100 MB
+        'cleanup_threshold' => $envInt('PROXY_CACHE_CLEANUP_THRESHOLD', 90), // Start cleanup at 90% capacity
+        'respect_client_cache_headers' => $envBool('PROXY_CACHE_RESPECT_CLIENT_HEADERS', false),
     ],
 ];

@@ -84,7 +84,7 @@ class RemoteContentProxyController extends Controller
         $this->connectTimeout = config('proxy.connect_timeout');
         $this->userAgent = config('proxy.user_agent');
         $this->securityHeaders = config('proxy.security_headers');
-        $this->maxRetries = config('proxy.max_retries');
+        $this->maxRetries = max(1, config('proxy.max_retries'));
         $this->lowSpeedLimit = config('proxy.low_speed_limit');
         $this->lowSpeedTime = config('proxy.low_speed_time');
         $this->logLevel = config('proxy.logging.level');
