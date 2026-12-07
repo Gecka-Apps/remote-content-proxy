@@ -64,7 +64,7 @@ Server-Side Request Forgery is the primary threat model for any server-side prox
 - Requests with no explicit port use the scheme default (80/443) and are always allowed
 
 **URL Normalization**
-- Strips whitespace, null bytes (`\0`), and control characters (`\x00-\x1F`, `\x7F`)
+- The checks run on a copy without surrounding whitespace, null bytes (`\0`) and control characters (`\x00-\x1F`, `\x7F`). The URL is requested as received: those bytes stay in it and the HTTP client percent-encodes them (a trailing newline goes out as `%0A`)
 - Does NOT urldecode the URL: percent-encoded bytes reach the remote server as they are
 - The whole URL must pass `filter_var(FILTER_VALIDATE_URL)`, which rejects the confusable forms (a backslash before `@`, a second `:` in the authority) where a lenient parser and cURL could disagree on the host
 
@@ -109,7 +109,7 @@ CSS is parsed into an Abstract Syntax Tree (AST) and each node is inspected. Eve
 | `javascript:` / `vbscript:` in `url()` | **Rejected**: script protocol injection |
 | `behavior` property | **Stripped**: IE HTC component loading |
 | `-moz-binding` property | **Stripped**: Firefox XBL binding |
-| External `url()` (http/https) | **Rewritten** to proxy URL (or `about:invalid` if no base URL configured) |
+| External `url()` (http/https) | **Rewritten** to proxy URL (see below) |
 | Protocol-relative `url()` (`//...`) | **Rewritten** to proxy URL with `https:` prefix |
 | Relative/absolute path `url()` | **Replaced** with `about:invalid` (cannot be resolved) |
 | Quoted URLs in `image-set()`, `-webkit-image-set()`, `image()` and `src()` | Same treatment as `url()`; resolution units such as `2x` stay attached to their number |
@@ -119,15 +119,13 @@ CSS is parsed into an Abstract Syntax Tree (AST) and each node is inspected. Eve
 | HTML/script injection in CSS | **Rejected**: `<script>`, `</script>`, `<!--`, `-->` |
 | Null bytes | **Stripped** before parsing |
 
-**CSS URL Rewriting**: When `PROXY_BASE_URL` is configured, external `url()` references are rewritten to pass through the proxy instead of being removed:
+**CSS URL Rewriting**: external `url()` references are rewritten to go through the proxy, under its base URL: `PROXY_BASE_URL`, or `APP_URL` when it is not set. Only when neither is set do they become `about:invalid`. For example:
 ```css
 /* Before */
 body { background: url("https://cdn.example.com/bg.png"); }
 /* After */
 body { background: url("https://your-proxy.com/i/{base64url}"); }
 ```
-
-This allows CSS sub-resources (background images, fonts) to remain functional while still being proxied through the security pipeline.
 
 ### 4. Network Security
 
@@ -150,7 +148,7 @@ This allows CSS sub-resources (background images, fonts) to remain functional wh
 
 **API Key Authentication**
 - 256-bit cryptographically random keys (64 hex characters)
-- Keys are **hashed with SHA-256** before storage — the plaintext key is shown **once** at creation and cannot be retrieved afterwards
+- Keys are **hashed with SHA-256** before storage: the plaintext key is shown **once** at creation and cannot be retrieved afterwards
 - Database compromise does not reveal usable API keys
 - Lookup: `hash('sha256', $input)` is compared against stored hash
 - Supports revocation with timestamp
@@ -191,7 +189,7 @@ Successful responses also include:
 - Cache keys are derived from URL hashes (SHA-256)
 - Cache bypass via client headers (`Cache-Control: no-cache`) is **disabled by default** to prevent abuse
 - Configurable via `PROXY_CACHE_RESPECT_CLIENT_HEADERS`
-- Cache stampede protection with lock mechanism
+- Cache stampede protection: concurrent misses for one URL wait on a lock (in the `CACHE_STORE` store) while one request fetches it, then read its result from the cache. A waiter gives up after 5 seconds, looks in the cache once more and otherwise fetches the URL itself, and the lock expires after 30 seconds if its holder dies. No lock is taken when the cache is off or on a client cache bypass, since no other request would read that result
 - Only sanitized content is cached, and an expired entry is never served
 - File driver: one file per entry, a header line followed by the body, written to a temporary file and renamed into place, so a concurrent reader gets the previous entry or the complete new one and a write cut short (full disk) leaves no partial entry. A file that is not a readable entry is a miss and is removed by the cleanup
 - The size limit (`PROXY_CACHE_MAX_SIZE`) applies to the file driver, which evicts the least recently used entries first. Redis entries expire through their TTL, and the memory they take is bounded by the `maxmemory` setting of the Redis server
@@ -207,7 +205,8 @@ Security events are logged with structured context:
 | Blocked port | WARNING | Port number, hostname |
 | Invalid URL | ERROR | URL hash, validation details |
 | Fetch failure | ERROR | URL hash, HTTP status, attempts |
-| CSS injection | WARNING | Injection type detected |
+| `CSS contains HTML injection attempt` | WARNING | No URL hash; the URL is on the `FETCH_FAILED` line that follows |
+| `Malicious CSS value detected` | WARNING | The property; the URL is on the `FETCH_FAILED` line that follows |
 | Redirect to blocked URL | ERROR | Original URL hash, block reason, target host or address |
 | Too many redirects | ERROR | Original URL hash, hop limit |
 | Total timeout reached | ERROR | URL hash, attempts made |
@@ -229,9 +228,9 @@ By default, logs carry a hash of the URL and its host, never the URL itself: URL
 ## Best Practices
 
 1. **Always enable API key authentication** in production (`PROXY_REQUIRE_API_KEY=true`)
-2. **Set `PROXY_BASE_URL`** to your proxy's public URL for CSS URL rewriting to work
+2. **Set `PROXY_BASE_URL`** to the proxy's public URL when it differs from `APP_URL`, which CSS URL rewriting uses otherwise
 3. **Use HTTPS** for the proxy itself
-4. **Monitor logs** for recurring blocked ports — this may indicate legitimate resources on non-standard ports
+4. **Monitor logs** for recurring blocked ports: they may indicate legitimate resources on non-standard ports
 5. **Keep dependencies updated** (`enshrined/svg-sanitize`, `sabberworm/php-css-parser`)
 6. **Keep full URL logging off** in production (`PROXY_LOG_FULL_URL`, off by default): URLs may carry tokens or personal data
 7. **Configure rate limits** based on expected usage patterns, with a larger allowance for a key shared by many users (a webmail) than for a personal one
