@@ -20,7 +20,7 @@ afterEach(function (): void {
     removeDirectory($this->cachePath);
 });
 
-function createCacheEntry(string $cachePath, string $url, string $content, int $expiresAt): void
+function createCacheEntry(string $cachePath, string $url, string $content, int $expiresAt, ?int $mtime = null): void
 {
     $cacheKey = 'proxy_' . hash('sha256', $url);
     $filePath = $cachePath . DIRECTORY_SEPARATOR . $cacheKey;
@@ -33,6 +33,16 @@ function createCacheEntry(string $cachePath, string $url, string $content, int $
         'size' => strlen($content),
         'created_at' => time(),
     ]));
+
+    if ($mtime !== null) {
+        touch($filePath, $mtime);
+        touch($metaFile, $mtime);
+    }
+}
+
+function cacheEntryExists(string $cachePath, string $url): bool
+{
+    return is_file($cachePath . DIRECTORY_SEPARATOR . 'proxy_' . hash('sha256', $url));
 }
 
 // --- proxy:cache:info ---
@@ -151,6 +161,46 @@ test('maintain dry run does not remove files', function (): void {
     // File should still exist
     $key = 'proxy_' . hash('sha256', 'https://example.com/expired.png');
     expect($this->cachePath . DIRECTORY_SEPARATOR . $key)->toBeFile();
+});
+
+test('maintain evicts the oldest entries until the cache fits', function (): void {
+    Config::set('proxy.cache.max_size', 1000);
+    for ($i = 0; $i < 5; $i++) {
+        createCacheEntry($this->cachePath, "https://example.com/{$i}.png", str_repeat('x', 400), time() + 3600, time() - 100 + $i);
+    }
+
+    $this->artisan('proxy:cache:maintain')
+        ->assertExitCode(0)
+        ->expectsOutputToContain('Entries evicted for size: 3');
+
+    expect(cacheEntryExists($this->cachePath, 'https://example.com/0.png'))->toBeFalse();
+    expect(cacheEntryExists($this->cachePath, 'https://example.com/2.png'))->toBeFalse();
+    expect(cacheEntryExists($this->cachePath, 'https://example.com/3.png'))->toBeTrue();
+    expect(cacheEntryExists($this->cachePath, 'https://example.com/4.png'))->toBeTrue();
+    expect(glob($this->cachePath . '/proxy_*.meta'))->toHaveCount(2);
+});
+
+test('maintain dry run over the limit reports only the entries it would evict', function (): void {
+    Config::set('proxy.cache.max_size', 1000);
+    for ($i = 0; $i < 5; $i++) {
+        createCacheEntry($this->cachePath, "https://example.com/{$i}.png", str_repeat('x', 400), time() + 3600, time() - 100 + $i);
+    }
+
+    $this->artisan('proxy:cache:maintain', ['--dry-run' => true, '--details' => true])
+        ->assertExitCode(0)
+        ->expectsOutputToContain('Would remove proxy_' . hash('sha256', 'https://example.com/2.png'))
+        ->doesntExpectOutputToContain('Would remove proxy_' . hash('sha256', 'https://example.com/3.png'))
+        ->expectsOutputToContain('Entries evicted for size: 3');
+
+    expect(glob($this->cachePath . '/proxy_*'))->toHaveCount(10);
+});
+
+test('maintain treats an entry expiring now as expired, like a cache read does', function (): void {
+    createCacheEntry($this->cachePath, 'https://example.com/now.png', 'now', time());
+
+    $this->artisan('proxy:cache:maintain')->assertExitCode(0);
+
+    expect(cacheEntryExists($this->cachePath, 'https://example.com/now.png'))->toBeFalse();
 });
 
 test('maintain cleans orphaned meta files', function (): void {

@@ -450,119 +450,126 @@ class ImageCache
     }
 
     /**
-     * Perform cache cleanup - called by scheduled command.
+     * Remove expired and orphaned entries, then evict the oldest entries
+     * until the cache fits its maximum size.
      *
-     * Removes expired entries first, then optionally enforces the size limit
-     * using LRU eviction.
+     * The inline size check, proxy:cache:clear --expired and
+     * proxy:cache:maintain all go through here, so expiry and the size limit
+     * are judged the same way everywhere. Sizes count data files only, as
+     * calculateCacheSize() does.
      *
-     * @param bool $expiredOnly When true, only remove expired entries without enforcing size limit
-     * @return array{removed: int, freed: int} Number of items removed and bytes freed
+     * @param bool          $expiredOnly When true, leave the size limit alone
+     * @param bool          $dryRun      When true, work out what would be removed without deleting anything
+     * @param callable|null $onRemove    Called as fn(string $key, string $reason, int $size) for every entry
+     *                                   removed, with reason "expired", "orphaned" or "evicted"
+     * @return array{removed: int, freed: int, expired: int, orphaned: int, evicted: int, size: int}
+     *               Entries removed, bytes freed, the count per reason, and the size left afterwards
      */
-    public function cleanup(bool $expiredOnly = false): array
+    public function cleanup(bool $expiredOnly = false, bool $dryRun = false, ?callable $onRemove = null): array
     {
+        $stats = ['removed' => 0, 'freed' => 0, 'expired' => 0, 'orphaned' => 0, 'evicted' => 0, 'size' => 0];
+
         if ($this->driver !== 'file') {
-            return ['removed' => 0, 'freed' => 0];
+            return $stats;
         }
 
-        $removed = 0;
-        $freed = 0;
-        $files = glob($this->cachePath . DIRECTORY_SEPARATOR . 'proxy_*');
+        $now = time();
+        $kept = [];
 
-        if ($files === false) {
-            return ['removed' => 0, 'freed' => 0];
-        }
-
-        // Separate data files from meta files
-        $dataFiles = array_filter($files, fn($f) => !str_ends_with($f, '.meta'));
-
-        // First pass: remove expired entries
-        foreach ($dataFiles as $file) {
-            $metaFile = $file . '.meta';
-
-            if (file_exists($metaFile)) {
-                $meta = json_decode(file_get_contents($metaFile), true);
-
-                if (isset($meta['expires_at']) && $meta['expires_at'] <= time()) {
-                    $size = filesize($file);
-                    $this->deleteFile($file);
-                    $this->deleteFile($metaFile);
-                    $removed++;
-                    $freed += $size;
-                }
+        foreach ($this->collectEntries() as $entry) {
+            if ($entry['data'] === null || $entry['meta'] === null) {
+                $this->removeEntry($entry, 'orphaned', $dryRun, $onRemove, $stats);
+            } elseif ($entry['expires_at'] <= $now) {
+                $this->removeEntry($entry, 'expired', $dryRun, $onRemove, $stats);
             } else {
-                // Orphaned data file - remove it
-                $size = filesize($file);
-                $this->deleteFile($file);
-                $removed++;
-                $freed += $size;
+                $kept[] = $entry;
             }
         }
 
-        // Second pass: enforce size limit if not expired-only mode
-        if (!$expiredOnly) {
-            $currentSize = $this->calculateCacheSize();
+        $size = array_sum(array_column($kept, 'size'));
 
-            if ($currentSize > $this->maxCacheSize) {
-                $result = $this->enforceSizeLimit($currentSize);
-                $removed += $result['removed'];
-                $freed += $result['freed'];
+        if (!$expiredOnly && $size > $this->maxCacheSize) {
+            usort($kept, fn(array $a, array $b): int => $a['mtime'] <=> $b['mtime']);
+
+            foreach ($kept as $entry) {
+                if ($size <= $this->maxCacheSize) {
+                    break;
+                }
+
+                $this->removeEntry($entry, 'evicted', $dryRun, $onRemove, $stats);
+                $size -= $entry['size'];
             }
         }
 
-        return ['removed' => $removed, 'freed' => $freed];
+        $stats['size'] = $size;
+
+        return $stats;
     }
 
     /**
-     * Enforce cache size limit using LRU (Least Recently Used) eviction.
+     * List the file cache entries, pairing each data file with its metadata file.
      *
-     * Sorts all data files by modification time and removes the oldest until
-     * the total cache size is within the configured maximum.
+     * An entry missing either file has null in its place. An entry whose
+     * metadata cannot be read or has no expiry gets expires_at 0, which makes
+     * it expired.
      *
-     * @param int $currentSize The current total cache size in bytes
-     * @return array{removed: int, freed: int} Number of items removed and bytes freed
+     * @return array<string, array{key: string, data: ?string, meta: ?string, size: int, mtime: int, expires_at: int}>
      */
-    private function enforceSizeLimit(int $currentSize): array
+    private function collectEntries(): array
     {
-        $removed = 0;
-        $freed = 0;
-        $files = glob($this->cachePath . DIRECTORY_SEPARATOR . 'proxy_*');
+        $entries = [];
 
-        if ($files === false) {
-            return ['removed' => 0, 'freed' => 0];
+        foreach (glob($this->cachePath . DIRECTORY_SEPARATOR . 'proxy_*') ?: [] as $path) {
+            $key = basename($path, '.meta');
+            $entries[$key] ??= ['key' => $key, 'data' => null, 'meta' => null, 'size' => 0, 'mtime' => 0, 'expires_at' => 0];
+
+            if (str_ends_with($path, '.meta')) {
+                $meta = json_decode((string) @file_get_contents($path), true);
+                $entries[$key]['meta'] = $path;
+                $entries[$key]['expires_at'] = (int) ($meta['expires_at'] ?? 0);
+                continue;
+            }
+
+            $stat = @stat($path);
+            if ($stat === false) {
+                continue;
+            }
+
+            $entries[$key]['data'] = $path;
+            $entries[$key]['size'] = $stat['size'];
+            $entries[$key]['mtime'] = $stat['mtime'];
         }
 
-        // Get data files with modification times
-        $dataFiles = [];
-        foreach ($files as $file) {
-            if (!str_ends_with($file, '.meta') && is_file($file)) {
-                $dataFiles[] = [
-                    'path' => $file,
-                    'mtime' => filemtime($file),
-                    'size' => filesize($file),
-                ];
+        return $entries;
+    }
+
+    /**
+     * Delete the files of one entry and account for it.
+     *
+     * @param array{key: string, data: ?string, meta: ?string, size: int} $entry
+     * @param string                                                      $reason   "expired", "orphaned" or "evicted"
+     * @param bool                                                        $dryRun   When true, only account for the entry
+     * @param callable|null                                               $onRemove Notified of the removal
+     * @param array<string, int>                                          $stats    Counters updated in place
+     * @return void
+     */
+    private function removeEntry(array $entry, string $reason, bool $dryRun, ?callable $onRemove, array &$stats): void
+    {
+        if (!$dryRun) {
+            foreach ([$entry['data'], $entry['meta']] as $path) {
+                if ($path !== null) {
+                    $this->deleteFile($path);
+                }
             }
         }
 
-        // Sort by modification time (oldest first - LRU)
-        usort($dataFiles, fn($a, $b) => $a['mtime'] <=> $b['mtime']);
+        $stats['removed']++;
+        $stats[$reason]++;
+        $stats['freed'] += $entry['size'];
 
-        // Remove oldest files until under limit
-        foreach ($dataFiles as $fileInfo) {
-            if ($currentSize <= $this->maxCacheSize) {
-                break;
-            }
-
-            $metaFile = $fileInfo['path'] . '.meta';
-
-            $this->deleteFile($fileInfo['path']);
-            $this->deleteFile($metaFile);
-
-            $currentSize -= $fileInfo['size'];
-            $removed++;
-            $freed += $fileInfo['size'];
+        if ($onRemove !== null) {
+            $onRemove($entry['key'], $reason, $entry['size']);
         }
-
-        return ['removed' => $removed, 'freed' => $freed];
     }
 
     /**
