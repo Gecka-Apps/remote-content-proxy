@@ -22,21 +22,30 @@ composer install --no-dev --optimize-autoloader
 
 cp .env.example .env
 php artisan key:generate
+
+# Production values before anything is cached: APP_ENV=production,
+# APP_DEBUG=false, APP_URL (see Environment Configuration below)
+editor .env
+
 touch database/database.sqlite
-php artisan migrate --force
 
 # Set permissions
-chown -R www-data:www-data storage database
-chmod -R 775 storage database
+chown -R www-data:www-data storage bootstrap/cache database
+chmod -R 775 storage bootstrap/cache database
+
+# From here on, artisan runs as the web user
+sudo -u www-data php artisan migrate --force
 
 # Create your first API key
-php artisan apikey:create "My App"
+sudo -u www-data php artisan apikey:create "My App"
 
 # Cache configuration and routes for production
-php artisan optimize
+sudo -u www-data php artisan optimize
 ```
 
 `main` is the development branch; run a tag, not `main`.
+
+Once `storage/` belongs to the web user, run every artisan command as that user (`sudo -u www-data php artisan …`): the ones above, those of the update below, and a manual `proxy:cache:maintain`. Artisan creates the cache directory, the cache entries and the log file for the user who invokes it, and PHP-FPM cannot write to a file created by root.
 
 ### Updating
 
@@ -45,14 +54,14 @@ cd /var/www/remote-content-proxy
 git fetch --tags
 git checkout X.Y.Z
 composer install --no-dev --optimize-autoloader
-php artisan migrate --force
-php artisan optimize
+sudo -u www-data php artisan migrate --force
+sudo -u www-data php artisan optimize
 systemctl reload php8.4-fpm
 ```
 
 `php artisan optimize` rebuilds the configuration and route caches for the new code; the PHP-FPM reload drops the opcache so the new files are actually executed. Adjust the service name to the PHP version in use.
 
-Updating from a revision that stored each file cache entry as two files (the body and a `.meta` file) drops the content of the file cache once: those files read as misses, the proxy fetches the resources again, and the next `proxy:cache:maintain` removes the old files as orphaned. Run it right after the update to reclaim the space at once. The Redis cache keeps its content.
+Updating from a revision that stored each file cache entry as two files (the body and a `.meta` file) drops the content of the file cache once: those files read as misses, the proxy fetches the resources again, and the next `proxy:cache:maintain` removes the old files as orphaned. Run it right after the update (`sudo -u www-data php artisan proxy:cache:maintain`) to reclaim the space at once. The Redis cache keeps its content.
 
 ### From a release tarball
 
@@ -221,7 +230,7 @@ The size limit and this maintenance only apply to the file driver. With `PROXY_C
 - [ ] `APP_URL` set to the public URL (`PROXY_BASE_URL` too if the proxy sits behind another host name)
 - [ ] `TRUSTED_PROXIES` set if a reverse proxy forwards HTTP to the application
 - [ ] SSL/TLS configured
-- [ ] File permissions: `www-data` owns `storage/` and `database/`
+- [ ] File permissions: `www-data` owns `storage/`, `bootstrap/cache/` and `database/`, and runs every artisan command
 - [ ] At least one API key created (`php artisan apikey:create`), with its own allowance if it serves many users (`--rate-limit`)
 - [ ] `php artisan optimize` run after every update
 - [ ] Scheduler in the crontab
