@@ -52,6 +52,8 @@ systemctl reload php8.4-fpm
 
 `php artisan optimize` rebuilds the configuration and route caches for the new code; the PHP-FPM reload drops the opcache so the new files are actually executed. Adjust the service name to the PHP version in use.
 
+Updating from a revision that stored each file cache entry as two files (the body and a `.meta` file) drops the content of the file cache once: those files read as misses, the proxy fetches the resources again, and the next `proxy:cache:maintain` removes the old files as orphaned. Run it right after the update to reclaim the space at once. The Redis cache keeps its content.
+
 ### From a release tarball
 
 Each release also ships `remote-content-proxy-X.Y.Z.tar.gz` on [GitHub Releases](https://github.com/Gecka-Apps/remote-content-proxy/releases/latest), with `vendor/` included, for hosts without Git or Composer. It extracts into a `remote-content-proxy/` directory; the steps after `composer install` above apply unchanged. To update, extract the new version next to the old one, copy `.env`, `database/database.sqlite` and `storage/` over, then switch the web server's document root.
@@ -198,7 +200,7 @@ pm.max_requests = 500
 
 ## Scheduled Maintenance
 
-The scheduler runs `proxy:cache:maintain` every day at 3:00: expired entries, LRU eviction down to `PROXY_CACHE_MAX_SIZE`, orphaned files and stale locks. Add it to the crontab of the user that owns `storage/`:
+The scheduler runs `proxy:cache:maintain` every day at 3:00: it removes expired, unreadable and orphaned entries, evicts the least recently used entries down to `PROXY_CACHE_MAX_SIZE`, and removes temporary files older than one hour. Add it to the crontab of the user that owns `storage/`:
 
 ```bash
 crontab -u www-data -e
@@ -208,7 +210,9 @@ crontab -u www-data -e
 * * * * * cd /var/www/remote-content-proxy && php artisan schedule:run >> /dev/null 2>&1
 ```
 
-Without the cron, the cache still evicts inline: a request that finds the cache above `PROXY_CACHE_CLEANUP_THRESHOLD` runs the cleanup itself, at most once every five minutes. That keeps the size bounded but puts the work in the request path, and orphaned files and stale locks are never removed.
+Without the cron, the cache still evicts inline: a request that writes to the cache and finds it above `PROXY_CACHE_CLEANUP_THRESHOLD` runs the same cleanup itself, at most once every five minutes. That keeps the size bounded but puts the work in the request path, and below the threshold expired entries, orphaned files and leftover temporary files stay on disk.
+
+The size limit and this maintenance only apply to the file driver. With `PROXY_CACHE_DRIVER=redis`, entries expire through their Redis TTL, the memory they take is bounded only by the `maxmemory` setting and eviction policy of the Redis server, and the scheduled `proxy:cache:maintain` exits with an error, which `storage/logs/proxy-cache-maintenance.log` records.
 
 ## Production Checklist
 

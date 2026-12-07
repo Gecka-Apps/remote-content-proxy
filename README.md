@@ -3,7 +3,7 @@
 [![Tests](https://github.com/Gecka-Apps/remote-content-proxy/actions/workflows/tests.yml/badge.svg)](https://github.com/Gecka-Apps/remote-content-proxy/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/Gecka-Apps/remote-content-proxy)](https://github.com/Gecka-Apps/remote-content-proxy/releases/latest)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![Laravel](https://img.shields.io/badge/Laravel-12-FF2D20)](https://laravel.com)
+[![Laravel](https://img.shields.io/badge/Laravel-13-FF2D20)](https://laravel.com)
 [![PHP](https://img.shields.io/badge/PHP-8.3+-777BB4)](https://php.net)
 
 Secure remote content proxy for email clients.
@@ -17,7 +17,7 @@ Remote Content Proxy is a server that safely loads remote images, CSS, fonts, an
 - Security-first: SSRF protection, DNS rebinding prevention, SVG/CSS sanitization
 - API authentication: 256-bit API keys with revocation support
 - Rate limiting: per key, with an allowance per key, per IP without a valid key
-- Intelligent caching: file or Redis backend with LRU eviction
+- Intelligent caching: file backend with least recently used eviction, or Redis
 - Retry logic: exponential backoff on connection failures and 5xx answers
 - Content validation: allowlisted MIME types, magic byte detection, size cap enforced while downloading
 - Comprehensive security headers (CSP, X-Frame-Options, etc.)

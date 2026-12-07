@@ -60,11 +60,20 @@ php artisan proxy:cache:info
 ```
 
 Displays cache statistics:
-- Total items and size
-- Maximum cache size
-- Cache driver and path
-- Cache TTL
-- Oldest and newest entries
+
+```
+Proxy Cache Information:
+  Total items: 1342
+  Total size: 87.41 MB
+  Max size: 100.00 MB
+  Cache driver: file
+  Cache path: /var/www/remote-content-proxy/storage/app/proxy-cache
+  Cache TTL: 86400 seconds (24 hours)
+  Least recently used entry: 2026-12-06 03:12:45
+  Most recently used entry: 2026-12-07 09:41:02
+```
+
+`Total items` counts the readable entries, expired ones included; `Total size` adds up every entry file, unreadable ones included. Reading an entry refreshes its modification time, which the last two lines report. With the Redis driver, only the driver and the TTL are shown.
 
 ### Clear Cache
 
@@ -75,9 +84,11 @@ php artisan proxy:cache:clear
 # Clear all entries without confirmation
 php artisan proxy:cache:clear --force
 
-# Clear only expired entries
+# Remove expired and unreadable entries, leave the size limit alone
 php artisan proxy:cache:clear --expired
 ```
+
+With the Redis driver, `proxy:cache:clear` deletes the `proxy_*` keys under the connection prefix, and `--expired` has nothing to do: Redis drops an entry when its TTL runs out.
 
 ### Cache Maintenance
 
@@ -88,15 +99,24 @@ php artisan proxy:cache:maintain
 # Preview changes (dry run)
 php artisan proxy:cache:maintain --dry-run
 
-# Show detailed output
+# List every file removed
 php artisan proxy:cache:maintain --details
 ```
 
-Maintenance includes:
-- Removing expired entries
-- Enforcing size limits (LRU eviction)
-- Cleaning orphaned files
-- Cleaning stale lock files
+Maintenance removes expired, unreadable and orphaned entries, evicts the least recently used entries until the cache fits `PROXY_CACHE_MAX_SIZE`, and removes temporary files older than one hour, left by a worker killed during a write. It only works on the file driver and exits with code 1 on Redis.
+
+```
+Starting proxy cache maintenance...
+
+Cache maintenance completed:
+  Expired entries removed: 213
+  Orphaned entries removed: 2
+  Entries evicted for size: 0
+  Cache size after maintenance: 71.06 MB
+  Max cache size: 100.00 MB
+```
+
+With `--details`, every removal is listed before the summary, as in `Removed proxy_3f9a… (14.27 KB): expired`, with the reason `expired`, `orphaned` or `over the size limit`.
 
 ## Scheduled Tasks
 
@@ -106,4 +126,4 @@ Maintenance includes:
 * * * * * cd /path/to/project && php artisan schedule:run >> /dev/null 2>&1
 ```
 
-Without it, expired entries are still dropped on read and an oversized cache is trimmed inline by the request that notices it, but orphaned files and stale locks accumulate. See [Deployment](deployment.md#scheduled-maintenance).
+Without it, expired entries are still ignored on read and a cache above `PROXY_CACHE_CLEANUP_THRESHOLD` is cleaned inline by the write that notices it, but below that threshold expired entries, orphaned files and leftover temporary files stay on disk. See [Deployment](deployment.md#scheduled-maintenance).

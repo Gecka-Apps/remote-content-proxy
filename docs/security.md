@@ -74,13 +74,15 @@ Server-Side Request Forgery is the primary threat model for any server-side prox
 
 **Content-Type Validation**
 - Allowlist of MIME types: images, CSS, fonts, videos (see `config('proxy.allowed_content_types')`)
-- Server-provided Content-Type is parsed and validated
-- If missing or untrusted, magic byte detection is used as fallback
+- The `Content-Type` sent by the server is parsed and kept when it is on the allowlist
+- When it is missing or not on the allowlist, the type is detected from the content; content whose detected type is not on the allowlist either is refused
 
-**Magic Byte Detection** (`ContentTypeDetector`)
-- Verifies actual file content against known binary signatures (JPEG, PNG, GIF, WebP, AVIF, BMP, ICO, WOFF/WOFF2, TTF, OTF, EOT, MP4, QuickTime, WebM, Matroska, Ogg, AVI)
-- SVG detection uses strict regex: must start with `<?xml`, `<!DOCTYPE`, or `<svg` within the first 1024 bytes
-- Prevents content-type spoofing attacks
+**Content Type Detection** (`ContentTypeDetector`)
+- PHP's finfo is asked first, and its answer is kept when it names an allowed type
+- When finfo names a type outside the allowlist (TrueType fonts come out as `font/sfnt`, an SVG that opens with a comment as `text/plain` or `text/html`) or nothing at all, magic bytes decide
+- Binary signatures: JPEG, PNG, GIF, WebP, AVIF, BMP, ICO, WOFF/WOFF2, TTF, OTF, EOT, MP4, QuickTime, WebM, Matroska, Ogg, AVI
+- SVG: `<svg` must open the document within the first 1024 bytes, preceded at most by whitespace, an XML declaration, a doctype and comments
+- CSS, checked last as the loosest test: after leading comments, whitespace and a byte order mark, the text must open with a CSS at-rule, or with a selector followed by a block whose first item is a `property: value` declaration, which tells a stylesheet apart from other brace languages
 
 **Size Limits**
 - Default: 10 MB for images/CSS/fonts, 50 MB for videos
@@ -94,24 +96,27 @@ Server-Side Request Forgery is the primary threat model for any server-side prox
 - Removes external references (remote resources, XLink)
 - Blocks XML entity injection (XXE)
 - Minifies output
+- Runs the CSS of `<style>` elements and `style` attributes through the CSS sanitizer below. Their `url()` references are not proxied: anything other than a `#fragment` or an embedded `data:` image or font becomes `about:invalid`, so the SVG loads nothing remote. A style the CSS sanitizer rejects removes the element or attribute that carried it
 
 **CSS Sanitization** (`sabberworm/php-css-parser`)
 
-CSS is parsed into an Abstract Syntax Tree (AST) and each node is inspected:
+CSS is parsed into an Abstract Syntax Tree (AST) and each node is inspected. Every block is walked, `@media`, `@supports`, `@font-face`, `@page` and the keyframe selectors of `@keyframes` included. **Rejected** drops the whole stylesheet, **Stripped** drops the declaration.
 
 | Threat | Action |
 |---|---|
-| `@import` rules | **Removed** — prevents loading external stylesheets |
-| `expression()` function | **Rejected** — IE JavaScript execution in CSS |
-| `javascript:` / `vbscript:` in `url()` | **Rejected** — script protocol injection |
-| `behavior` property | **Stripped** — IE HTC component loading |
-| `-moz-binding` property | **Stripped** — Firefox XBL binding |
+| `@import` rules | **Removed**: prevents loading external stylesheets |
+| `expression()` function | **Rejected**: IE JavaScript execution in CSS |
+| `javascript:` / `vbscript:` in `url()` | **Rejected**: script protocol injection |
+| `behavior` property | **Stripped**: IE HTC component loading |
+| `-moz-binding` property | **Stripped**: Firefox XBL binding |
 | External `url()` (http/https) | **Rewritten** to proxy URL (or `about:invalid` if no base URL configured) |
 | Protocol-relative `url()` (`//...`) | **Rewritten** to proxy URL with `https:` prefix |
 | Relative/absolute path `url()` | **Replaced** with `about:invalid` (cannot be resolved) |
-| `data:image/*`, `data:font/*` URIs | **Preserved** — safe embedded content |
-| `#fragment` references | **Preserved** — internal SVG/filter references |
-| HTML/script injection in CSS | **Rejected** — `<script>`, `</script>`, `<!--`, `-->` |
+| Quoted URLs in `image-set()`, `-webkit-image-set()`, `image()` and `src()` | Same treatment as `url()`; resolution units such as `2x` stay attached to their number |
+| `data:image/*`, `data:font/*` URIs | **Preserved**: safe embedded content |
+| `#fragment` references | **Preserved**: internal SVG/filter references |
+| Items the sanitizer does not handle | **Removed**: anything other than rule sets, at-rule blocks, `@charset`, `@namespace` and semicolon-terminated at-rules such as `@layer base, components;` |
+| HTML/script injection in CSS | **Rejected**: `<script>`, `</script>`, `<!--`, `-->` |
 | Null bytes | **Stripped** before parsing |
 
 **CSS URL Rewriting**: When `PROXY_BASE_URL` is configured, external `url()` references are rewritten to pass through the proxy instead of being removed:
@@ -187,7 +192,10 @@ Successful responses also include:
 - Cache bypass via client headers (`Cache-Control: no-cache`) is **disabled by default** to prevent abuse
 - Configurable via `PROXY_CACHE_RESPECT_CLIENT_HEADERS`
 - Cache stampede protection with lock mechanism
-- Automatic cleanup of expired entries
+- Only sanitized content is cached, and an expired entry is never served
+- File driver: one file per entry, a header line followed by the body, written to a temporary file and renamed into place, so a concurrent reader gets the previous entry or the complete new one and a write cut short (full disk) leaves no partial entry. A file that is not a readable entry is a miss and is removed by the cleanup
+- The size limit (`PROXY_CACHE_MAX_SIZE`) applies to the file driver, which evicts the least recently used entries first. Redis entries expire through their TTL, and the memory they take is bounded by the `maxmemory` setting of the Redis server
+- The Laravel cache store refuses to unserialize objects (`serializable_classes` set to `false` in `config/cache.php`); the content cache stores JSON and raw bodies only
 
 ## Logging
 
@@ -213,7 +221,7 @@ By default, logs carry a hash of the URL and its host, never the URL itself: URL
 - **Port restrictions**: Only ports 80, 443, 8080, 8443 are allowed. Resources served on non-standard ports (e.g. `:3000`, `:8888`) will be blocked. Adjust `proxy.allowed_ports` if needed.
 - **@import in CSS**: All `@import` rules are stripped. CSS that relies on `@import` for loading other stylesheets will lose those imports.
 - **Relative URLs in CSS**: Relative and absolute-path URLs (`/images/bg.png`, `images/bg.png`) cannot be resolved without knowing the original base URL. They are replaced with `about:invalid`.
-- **SVG remote references**: All remote references in SVGs are removed by the sanitizer.
+- **SVG remote references**: All remote references in SVGs are removed by the sanitizer, `url()` references in their styles included.
 - **No WebSocket support**: The proxy only handles HTTP/HTTPS requests.
 - **API key in CSS sub-resources**: When CSS URLs are rewritten to proxy URLs, the client (Thunderbird extension) is responsible for adding authentication to those sub-requests.
 - **API key in the query string**: `?api_key=` is accepted for clients that cannot set headers, but it ends up in the web server access log and in browser history. Prefer `Authorization: Bearer` or `X-API-Key` whenever the client can send a header.

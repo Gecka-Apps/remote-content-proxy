@@ -18,7 +18,7 @@ Boolean `PROXY_*` variables accept `true`/`false`, `1`/`0`, `on`/`off` and `yes`
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CACHE_STORE` | `file` | Laravel cache store, which backs the rate limiter. Unrelated to the content cache (`PROXY_CACHE_*`) |
+| `CACHE_STORE` | `file` | Laravel cache store, which backs the rate limiter and the lock that lets one request fetch a URL while concurrent requests for it wait. The content itself goes to the content cache (`PROXY_CACHE_*`) |
 | `TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDR ranges of the reverse proxies whose `X-Forwarded-*` headers are honoured. Empty, the headers are ignored and the client address is the peer address. `*` trusts any peer and is only safe when nothing but the proxy can reach the application |
 
 Behind a reverse proxy that forwards HTTP to the application (HAProxy, an nginx `proxy_pass`, a load balancer), set `TRUSTED_PROXIES` to its address: otherwise every client without a valid key is seen with the proxy's address and shares its rate limit bucket. Nginx or Apache talking to PHP-FPM directly passes the client address and needs nothing.
@@ -54,12 +54,14 @@ Behind a reverse proxy that forwards HTTP to the application (HAProxy, an nginx 
 | `PROXY_CACHE_ENABLED` | `true` | Enable content caching |
 | `PROXY_CACHE_DRIVER` | `file` | Cache driver (`file` or `redis`, see below) |
 | `PROXY_CACHE_TTL` | `86400` | Cache TTL in seconds (24 hours) |
-| `PROXY_CACHE_PATH` | `storage/app/proxy-cache` | Cache storage path |
-| `PROXY_CACHE_MAX_SIZE` | `104857600` | Maximum cache size (100 MB) |
-| `PROXY_CACHE_CLEANUP_THRESHOLD` | `90` | Cleanup at % of max size |
+| `PROXY_CACHE_PATH` | `storage/app/proxy-cache` | Cache directory of the file driver |
+| `PROXY_CACHE_MAX_SIZE` | `104857600` | Maximum cache size of the file driver (100 MB) |
+| `PROXY_CACHE_CLEANUP_THRESHOLD` | `90` | Percentage of `PROXY_CACHE_MAX_SIZE` above which a write triggers an inline cleanup (file driver) |
 | `PROXY_CACHE_RESPECT_CLIENT_HEADERS` | `false` | Honor client cache bypass (Ctrl+F5) |
 
-**Redis driver:** the connection comes from `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` and `REDIS_CLIENT` (`phpredis` by default, which needs the `redis` extension; `predis` needs `composer require predis/predis`). The `file` driver keeps everything under `PROXY_CACHE_PATH` and needs nothing else.
+**File driver:** each entry is one file under `PROXY_CACHE_PATH`, a header line holding the content type and the expiry followed by the body, written to a temporary file and moved into place in one rename. Reading an entry refreshes its modification time, and eviction removes the least recently used entries first until the cache fits `PROXY_CACHE_MAX_SIZE`. Eviction runs inline when a write finds the cache above `PROXY_CACHE_CLEANUP_THRESHOLD` (checked at most once every five minutes) and in the daily `proxy:cache:maintain` (see [CLI Commands](cli.md#cache-maintenance)).
+
+**Redis driver:** the connection comes from `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` and `REDIS_CLIENT` (`phpredis` by default, which needs the `redis` extension; `predis` needs `composer require predis/predis`). Each entry is a key with a TTL of `PROXY_CACHE_TTL`. `PROXY_CACHE_MAX_SIZE` and `PROXY_CACHE_CLEANUP_THRESHOLD` do not apply: the memory the cache takes is bounded by the `maxmemory` setting and eviction policy of the Redis server.
 
 **Client Cache Control:**
 
