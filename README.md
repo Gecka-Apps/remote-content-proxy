@@ -45,7 +45,7 @@ php artisan serve
 
 `composer run setup` installs the dependencies, creates `.env` with an application key, the SQLite database and runs the migrations.
 
-For production (a release tag, Nginx or Apache, updates, scheduler), see the [Deployment guide](docs/deployment.md). Releases are tags on this repository; `main` is the development branch.
+That `.env` is a copy of `.env.example`, with `APP_DEBUG=true`: with debug on, an error page can print the request headers, the caller's API key included. For production (a release tag, `APP_ENV=production` and `APP_DEBUG=false`, Nginx or Apache, updates, scheduler), see the [Deployment guide](docs/deployment.md). Releases are tags on this repository; `main` is the development branch. A release tag must equal the `version` in `composer.json`, which `GET /` reports: the release workflow refuses a tag that does not match.
 
 ## Usage
 
