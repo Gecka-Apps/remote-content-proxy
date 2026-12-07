@@ -114,4 +114,17 @@ return [
 
     'prefix' => env('CACHE_PREFIX', Str::slug((string) env('APP_NAME', 'laravel')) . '-cache-'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Serializable Classes
+    |--------------------------------------------------------------------------
+    |
+    | Classes the cache stores may unserialize. The application only caches
+    | scalars (rate limiter counters, lock owners), so no class is allowed
+    | and a tampered cache entry cannot turn into a PHP object injection.
+    |
+    */
+
+    'serializable_classes' => false,
+
 ];
