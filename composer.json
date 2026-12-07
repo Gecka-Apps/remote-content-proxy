@@ -16,7 +16,7 @@
         "ext-openssl": "*",
         "enshrined/svg-sanitize": "^1.1.1",
         "laravel/framework": "^12.0",
-        "sabberworm/php-css-parser": "^9.1"
+        "sabberworm/php-css-parser": "^9.5"
     },
     "require-dev": {
         "laravel/pint": "^1.24",

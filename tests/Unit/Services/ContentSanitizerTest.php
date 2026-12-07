@@ -325,3 +325,39 @@ test('css mixed safe and external urls with proxy', function (): void {
     // Data URI preserved as-is
     expect($result)->toContain('data:image/png');
 });
+
+// --- Nested blocks ---
+
+test('css sanitizes urls inside keyframes', function (string $css): void {
+    $result = $this->sanitizerWithProxy->sanitize($css, 'text/css');
+    expect($result)->not->toBeNull();
+    expect($result)->not->toContain('evil.test');
+    expect($result)->toContain($this->proxyBaseUrl . '/i/');
+})->with([
+    'keyframes' => '@keyframes x{from{background:url(https://evil.test/kf.png)}}',
+    'vendor keyframes' => '@-webkit-keyframes x{50%{background:url(//evil.test/kf.png)}}',
+    'keyframes inside media' => '@media screen{@keyframes x{to{background:url("https://evil.test/kf.png")}}}',
+    'supports' => '@supports (display:grid){a{background:url(https://evil.test/s.png)}}',
+    'page' => '@page{background:url(https://evil.test/p.png)}',
+    'counter-style' => '@counter-style x{symbols:url(https://evil.test/c.png)}',
+]);
+
+test('css strips dangerous properties inside keyframes', function (): void {
+    $css = '@keyframes x{from{behavior:url(x.htc);-moz-binding:url(x.xml#b);color:red}}';
+    $result = $this->sanitizer->sanitize($css, 'text/css');
+    expect($result)->not->toBeNull();
+    expect($result)->not->toContain('behavior');
+    expect($result)->not->toContain('binding');
+    expect($result)->toContain('color:red');
+});
+
+test('css rejects expression inside keyframes', function (): void {
+    $css = '@keyframes x{from{width:expression(alert(1))}}';
+    expect($this->sanitizer->sanitize($css, 'text/css'))->toBeNull();
+});
+
+test('css keeps harmless statements', function (): void {
+    $css = '@charset "utf-8"; @layer base; a{color:red}';
+    $result = $this->sanitizer->sanitize($css, 'text/css');
+    expect($result)->toContain('@charset')->toContain('@layer base')->toContain('color:red');
+});

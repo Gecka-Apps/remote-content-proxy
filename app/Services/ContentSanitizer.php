@@ -12,13 +12,13 @@ namespace App\Services;
 
 use enshrined\svgSanitize\Sanitizer as SvgSanitizer;
 use Illuminate\Support\Facades\Log;
-use Sabberworm\CSS\CSSList\AtRuleBlockList;
-use Sabberworm\CSS\CSSList\CSSBlockList;
-use Sabberworm\CSS\CSSList\Document;
+use Sabberworm\CSS\CSSList\CSSList;
 use Sabberworm\CSS\OutputFormat;
 use Sabberworm\CSS\Parser as CssParser;
-use Sabberworm\CSS\Property\Import;
-use Sabberworm\CSS\RuleSet\RuleContainer;
+use Sabberworm\CSS\Property\AtRuleStatement;
+use Sabberworm\CSS\Property\Charset;
+use Sabberworm\CSS\Property\CSSNamespace;
+use Sabberworm\CSS\RuleSet\DeclarationList;
 use Sabberworm\CSS\Settings as CssSettings;
 use Sabberworm\CSS\Value\CSSFunction;
 use Sabberworm\CSS\Value\CSSString;
@@ -141,7 +141,7 @@ class ContentSanitizer
         }
 
         // Walk the AST and sanitize
-        $rejected = $this->sanitizeCssBlock($document);
+        $rejected = $this->sanitizeCssList($document);
         if ($rejected) {
             return null;
         }
@@ -150,89 +150,77 @@ class ContentSanitizer
     }
 
     /**
-     * Recursively sanitize a CSS block list (document, @media, etc.).
+     * Recursively sanitize a CSS list: the document, @media, @supports,
+     * @keyframes and any other at-rule holding rules.
      *
-     * Removes @import rules and delegates rule sanitization. Returns true
-     * if actively malicious content was found and the entire stylesheet
-     * should be rejected.
+     * Removes @import rules, sanitizes every declaration list (rule sets,
+     * keyframe selectors, @font-face, @page) and drops any item of a type
+     * not handled here, so a construct the walker does not know never
+     * passes through unsanitized. Returns true if actively malicious content
+     * was found and the entire stylesheet should be rejected.
      *
-     * @param CSSBlockList $block The CSS block to sanitize
+     * @param CSSList $list The CSS list to sanitize
      * @return bool True if the content should be rejected entirely
      */
-    private function sanitizeCssBlock(CSSBlockList $block): bool
+    private function sanitizeCssList(CSSList $list): bool
     {
-        $contents = $block->getContents();
         $toRemove = [];
 
-        foreach ($contents as $item) {
-            // Remove all @import rules
-            if ($item instanceof Import) {
+        foreach ($list->getContents() as $item) {
+            if ($item instanceof CSSList) {
+                if ($this->sanitizeCssList($item)) {
+                    return true;
+                }
+            } elseif ($item instanceof DeclarationList) {
+                if ($this->sanitizeDeclarations($item)) {
+                    return true;
+                }
+            } elseif (!$item instanceof Charset && !$item instanceof CSSNamespace && !$item instanceof AtRuleStatement) {
+                // @import, and any item type not listed above
                 $toRemove[] = $item;
-                continue;
-            }
-
-            // Recurse into nested blocks (@media, @supports, etc.)
-            if ($item instanceof AtRuleBlockList) {
-                $rejected = $this->sanitizeCssBlock($item);
-                if ($rejected) {
-                    return true;
-                }
-                continue;
-            }
-
-            // Check declaration blocks (rule sets and declaration blocks)
-            if ($item instanceof RuleContainer) {
-                $rejected = $this->sanitizeRuleSet($item);
-                if ($rejected) {
-                    return true;
-                }
             }
         }
 
-        // Remove collected @import rules
         foreach ($toRemove as $item) {
-            $block->remove($item);
+            $list->remove($item);
         }
 
         return false;
     }
 
     /**
-     * Sanitize a CSS rule set by checking and cleaning its declarations.
+     * Sanitize the declarations of a rule set, keyframe selector or at-rule.
      *
-     * Removes rules with dangerous property names and sanitizes url()
-     * values in remaining rules. Returns true if an actively malicious
-     * value (javascript:, vbscript:) is detected.
+     * Removes declarations with dangerous property names and sanitizes url()
+     * values in the remaining ones. Returns true if an actively malicious
+     * value (javascript:, vbscript:, expression()) is detected.
      *
-     * @param RuleContainer $ruleSet The rule set to sanitize
+     * @param DeclarationList $declarations The declarations to sanitize
      * @return bool True if actively malicious content was found
      */
-    private function sanitizeRuleSet(RuleContainer $ruleSet): bool
+    private function sanitizeDeclarations(DeclarationList $declarations): bool
     {
-        $rulesToRemove = [];
+        $toRemove = [];
 
-        foreach ($ruleSet->getRules() as $rule) {
-            $property = strtolower($rule->getRule());
+        foreach ($declarations->getDeclarations() as $declaration) {
+            $property = strtolower($declaration->getPropertyName());
 
-            // Remove dangerous properties entirely
             if (in_array($property, self::DANGEROUS_PROPERTIES, true)) {
-                $rulesToRemove[] = $rule;
+                $toRemove[] = $declaration;
                 continue;
             }
 
-            // Check values for dangerous protocols
-            $value = $rule->getValue();
+            $value = $declaration->getValue();
             if ($this->containsDangerousProtocol($value)) {
                 Log::warning('Malicious CSS value detected', ['property' => $property]);
                 return true;
             }
 
-            // Sanitize url() references in values
             $this->sanitizeValue($value);
         }
 
-        foreach ($rulesToRemove as $rule) {
-            $ruleSet->removeRule($rule);
+        foreach ($toRemove as $declaration) {
+            $declarations->removeDeclaration($declaration);
         }
 
         return false;
