@@ -19,7 +19,10 @@ uses(RefreshDatabase::class);
  */
 function proxyConfigFromEnv(array $env): array
 {
+    $saved = [];
+
     foreach ($env as $name => $value) {
+        $saved[$name] = [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
         $_SERVER[$name] = $value;
         $_ENV[$name] = $value;
     }
@@ -27,8 +30,16 @@ function proxyConfigFromEnv(array $env): array
     try {
         return require config_path('proxy.php');
     } finally {
-        foreach (array_keys($env) as $name) {
+        // phpunit.xml pins some of these variables for the whole run
+        foreach ($saved as $name => [$server, $env]) {
             unset($_SERVER[$name], $_ENV[$name]);
+
+            if ($server !== null) {
+                $_SERVER[$name] = $server;
+            }
+            if ($env !== null) {
+                $_ENV[$name] = $env;
+            }
         }
     }
 }

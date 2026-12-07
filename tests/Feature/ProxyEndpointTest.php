@@ -28,6 +28,15 @@ beforeEach(function (): void {
     $this->validApiKey = $apiKey->getPlainKey();
 });
 
+// The ImageCache singleton is built while RefreshDatabase boots artisan,
+// before beforeEach() changes the configuration.
+test('the cache built for the endpoint stays out of the application cache directory', function (): void {
+    $cache = app(ImageCache::class);
+
+    expect($cache->getCachePath())->not->toBe(storage_path('app/proxy-cache'))
+        ->and($cache->getCachePath())->toContain('storage/framework/testing/');
+});
+
 // --- Health Check ---
 
 test('health check returns json', function (): void {

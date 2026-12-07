@@ -27,7 +27,15 @@
         <env name="CACHE_STORE" value="array"/>
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
+        <env name="LOG_CHANNEL" value="null" force="true"/>
+        <server name="LOG_CHANNEL" value="null"/>
         <env name="MAIL_MAILER" value="array"/>
+        <env name="PROXY_CACHE_ENABLED" value="false" force="true"/>
+        <server name="PROXY_CACHE_ENABLED" value="false"/>
+        <env name="PROXY_CACHE_DRIVER" value="file" force="true"/>
+        <server name="PROXY_CACHE_DRIVER" value="file"/>
+        <env name="PROXY_CACHE_PATH" value="storage/framework/testing/proxy-cache" force="true"/>
+        <server name="PROXY_CACHE_PATH" value="storage/framework/testing/proxy-cache"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
