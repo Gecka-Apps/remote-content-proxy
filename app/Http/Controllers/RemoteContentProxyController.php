@@ -358,8 +358,9 @@ class RemoteContentProxyController extends Controller
                         CURLOPT_LOW_SPEED_TIME => $this->lowSpeedTime,
                         CURLOPT_ENCODING => '',
                     ],
-                    // Guzzle turns this into CURLOPT_PROTOCOLS. cURL never follows
-                    // a redirect itself (allow_redirects is off and Guzzle does not
+                    // Guzzle refuses any other scheme and hands the list to cURL as
+                    // CURLOPT_PROTOCOLS_STR (CURLOPT_PROTOCOLS before cURL 7.85).
+                    // cURL never follows a redirect itself (allow_redirects is off and Guzzle does not
                     // set CURLOPT_FOLLOWLOCATION), so there is no redirect protocol
                     // list to restrict: each hop is validated by fetchWithRetry().
                     'protocols' => ['http', 'https'],

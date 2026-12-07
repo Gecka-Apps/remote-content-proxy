@@ -133,7 +133,7 @@ This allows CSS sub-resources (background images, fonts) to remain functional wh
 
 **SSL/TLS**
 - Certificate validation is enforced (cURL defaults)
-- Only HTTP and HTTPS protocols allowed at the cURL level (Guzzle's `protocols` option, which sets `CURLOPT_PROTOCOLS`)
+- Only HTTP and HTTPS protocols allowed at the cURL level (Guzzle's `protocols` option, which sets `CURLOPT_PROTOCOLS_STR`, or `CURLOPT_PROTOCOLS` before cURL 7.85)
 
 **Timeout Controls**
 - Connection timeout: 10s (configurable via `PROXY_CONNECT_TIMEOUT`)
