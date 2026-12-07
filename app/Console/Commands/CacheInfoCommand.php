@@ -73,10 +73,10 @@ class CacheInfoCommand extends Command
         ));
 
         if ($stats['oldest'] !== null) {
-            $this->line(sprintf('  Oldest entry: %s', date('Y-m-d H:i:s', $stats['oldest'])));
+            $this->line(sprintf('  Least recently used entry: %s', date('Y-m-d H:i:s', $stats['oldest'])));
         }
         if ($stats['newest'] !== null) {
-            $this->line(sprintf('  Newest entry: %s', date('Y-m-d H:i:s', $stats['newest'])));
+            $this->line(sprintf('  Most recently used entry: %s', date('Y-m-d H:i:s', $stats['newest'])));
         }
 
         return self::SUCCESS;

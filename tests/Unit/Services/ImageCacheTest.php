@@ -272,6 +272,23 @@ test('cleanup enforces size limit', function (): void {
     expect($result['removed'])->toBeGreaterThanOrEqual(1);
 });
 
+test('cleanup evicts the least recently used entry, not the oldest written', function (): void {
+    Config::set('proxy.cache.max_size', 500);
+    $cache = new ImageCache();
+    $path = fn(string $url): string => $this->cachePath . DIRECTORY_SEPARATOR . 'proxy_' . hash('sha256', $url);
+
+    $cache->put('https://example.com/read.png', str_repeat('a', 300), 'image/png');
+    $cache->put('https://example.com/unread.png', str_repeat('b', 300), 'image/png');
+    touch($path('https://example.com/read.png'), time() - 100);
+    touch($path('https://example.com/unread.png'), time() - 50);
+
+    $cache->get('https://example.com/read.png');
+    $cache->cleanup();
+
+    expect($cache->get('https://example.com/read.png'))->not->toBeNull();
+    expect($cache->get('https://example.com/unread.png'))->toBeNull();
+});
+
 test('writes keep the cache under its maximum size', function (): void {
     Config::set('proxy.cache.max_size', 1000);
     $cache = new ImageCache();

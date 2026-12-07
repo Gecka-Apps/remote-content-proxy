@@ -17,7 +17,7 @@ use Illuminate\Console\Command;
  * Artisan command for scheduled cache maintenance.
  *
  * Runs ImageCache::cleanup(): removes expired and orphaned entries, then
- * evicts the oldest entries until the cache fits the configured size limit.
+ * evicts the least recently used entries until the cache fits the configured size limit.
  * Supports dry-run mode and per-entry output.
  *
  * @author Laurent Dinclaux <laurent@gecka.nc>

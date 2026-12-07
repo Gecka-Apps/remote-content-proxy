@@ -125,7 +125,9 @@ class ImageCache
      * Get cached data from file storage.
      *
      * Reads the binary content file and its associated JSON metadata file,
-     * validates expiration, and returns the cached entry if still valid.
+     * validates expiration, and returns the cached entry if still valid. A hit
+     * refreshes the data file mtime, so eviction removes the least recently
+     * used entries first.
      *
      * @param string $cacheKey The hashed cache key
      * @return array{content: string, content_type: string}|null Cached data or null on miss/expiry
@@ -166,6 +168,9 @@ class ImageCache
         if ($content === false) {
             return null;
         }
+
+        // The data file mtime is the last use that size eviction sorts on.
+        @touch($filePath);
 
         return [
             'content' => $content,
@@ -388,7 +393,7 @@ class ImageCache
      * Uses a marker file to throttle size checks to every 5 minutes, which
      * keeps the full recount of the cache directory off most writes. When the
      * cache exceeds the configured threshold, expired entries are removed,
-     * and above the maximum size the oldest entries are evicted.
+     * and above the maximum size the least recently used entries are evicted.
      *
      * @return void
      */
@@ -450,7 +455,7 @@ class ImageCache
     }
 
     /**
-     * Remove expired and orphaned entries, then evict the oldest entries
+     * Remove expired and orphaned entries, then evict the least recently used entries
      * until the cache fits its maximum size.
      *
      * The inline size check, proxy:cache:clear --expired and
@@ -610,7 +615,7 @@ class ImageCache
      * Get cache statistics for the file-based driver.
      *
      * Returns the count of cached items, total size, and timestamps of the
-     * oldest and newest entries.
+     * least and most recent uses of an entry.
      *
      * @return array{count: int, size: int, oldest: ?int, newest: ?int} Cache statistics
      */
