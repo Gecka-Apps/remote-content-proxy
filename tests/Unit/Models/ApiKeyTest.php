@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\ApiKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
@@ -149,32 +150,25 @@ test('scope revoked filters active keys', function (): void {
 });
 
 test('touch last used throttled within 5 minutes', function (): void {
+    $this->travelTo(Carbon::parse('2026-01-01 12:00:00'));
     $apiKey = ApiKey::generate('Test Key');
-
-    // First touch should update
     $apiKey->touchLastUsed();
-    $apiKey->refresh();
-    $firstTouch = $apiKey->last_used_at;
-    expect($firstTouch)->not->toBeNull();
 
-    // Simulate calling again immediately — should NOT update
+    $this->travelTo(Carbon::parse('2026-01-01 12:04:59'));
     $apiKey->touchLastUsed();
-    $apiKey->refresh();
-    expect($apiKey->last_used_at->toDateTimeString())->toEqual($firstTouch->toDateTimeString());
+
+    expect($apiKey->refresh()->last_used_at->toDateTimeString())->toBe('2026-01-01 12:00:00');
 });
 
 test('touch last used updates after threshold', function (): void {
+    $this->travelTo(Carbon::parse('2026-01-01 12:00:00'));
     $apiKey = ApiKey::generate('Test Key');
-
-    // Set last_used_at to 10 minutes ago
-    $apiKey->update(['last_used_at' => now()->subMinutes(10)]);
-    $apiKey->refresh();
-    $oldTimestamp = $apiKey->last_used_at;
-
-    // Should update because more than 5 minutes have passed
     $apiKey->touchLastUsed();
-    $apiKey->refresh();
-    expect($apiKey->last_used_at)->toBeGreaterThan($oldTimestamp);
+
+    $this->travelTo(Carbon::parse('2026-01-01 12:05:00'));
+    $apiKey->touchLastUsed();
+
+    expect($apiKey->refresh()->last_used_at->toDateTimeString())->toBe('2026-01-01 12:05:00');
 });
 
 // --- hidden attribute ---
