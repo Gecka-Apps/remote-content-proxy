@@ -12,6 +12,7 @@ use App\Services\UrlValidator;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -95,8 +96,29 @@ class ProxyServiceProvider extends ServiceProvider
             $maxRequests = $apiKey?->rate_limit ?? (int) config('proxy.rate_limit.max_requests');
             $windowSeconds = max(1, (int) config('proxy.rate_limit.window_seconds'));
 
-            return new Limit(key: $bucket, maxAttempts: $maxRequests, decaySeconds: $windowSeconds);
+            return (new Limit(key: $bucket, maxAttempts: $maxRequests, decaySeconds: $windowSeconds))
+                ->response(self::tooManyRequests(...));
         });
+    }
+
+    /**
+     * Build the plain-text 429 response of the 'proxy' rate limiter.
+     *
+     * The throttle middleware hands over its Retry-After and X-RateLimit-*
+     * headers and sends the returned response as is, so they are merged
+     * here with the configured security headers.
+     *
+     * @param Request               $request The throttled request
+     * @param array<string, string> $headers Rate limit headers from the throttle middleware
+     * @return Response The 429 response
+     */
+    private static function tooManyRequests(Request $request, array $headers): Response
+    {
+        $securityHeaders = config('proxy.security_headers');
+
+        return new Response('Too Many Requests', 429, $headers
+            + ['Content-Type' => 'text/plain']
+            + (is_array($securityHeaders) ? $securityHeaders : []));
     }
 
     /**

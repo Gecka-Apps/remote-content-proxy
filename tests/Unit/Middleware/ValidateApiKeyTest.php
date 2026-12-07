@@ -56,6 +56,28 @@ test('returns 401 for invalid api key', function (): void {
     expect($response->getContent())->toContain('Invalid API key');
 });
 
+test('401 responses are plain text with the security headers', function (?string $key): void {
+    Config::set('proxy.require_api_key', true);
+    Config::set('proxy.security_headers', [
+        'X-Content-Type-Options' => 'nosniff',
+        'Content-Security-Policy' => "default-src 'none'",
+    ]);
+
+    $request = Request::create('/test', 'GET');
+    if ($key !== null) {
+        $request->headers->set('X-API-Key', $key);
+    }
+    $response = passThrough($this->middleware, $request);
+
+    expect($response->getStatusCode())->toBe(401)
+        ->and($response->headers->get('Content-Type'))->toStartWith('text/plain')
+        ->and($response->headers->get('X-Content-Type-Options'))->toBe('nosniff')
+        ->and($response->headers->get('Content-Security-Policy'))->toBe("default-src 'none'");
+})->with([
+    'missing key' => null,
+    'unknown key' => 'invalid-key',
+]);
+
 // --- Valid key via X-API-Key header ---
 
 test('passes with valid x api key header', function (): void {

@@ -48,6 +48,24 @@ test('an IPv4-mapped IPv6 address counts as its IPv4 address', function (): void
     proxyRequestFrom('::ffff:192.0.2.10')->assertStatus(429);
 });
 
+test('429 responses are plain text with the security headers and the rate limit headers', function (): void {
+    config(['proxy.rate_limit.max_requests' => 1]);
+
+    proxyRequestFrom('192.0.2.10')->assertStatus(401);
+    $response = proxyRequestFrom('192.0.2.10');
+
+    $response->assertStatus(429)
+        ->assertHeader('Retry-After')
+        ->assertHeader('X-RateLimit-Limit', '1')
+        ->assertHeader('X-RateLimit-Remaining', '0');
+    expect($response->headers->get('Content-Type'))->toStartWith('text/plain')
+        ->and($response->getContent())->toBe('Too Many Requests');
+
+    foreach (config('proxy.security_headers') as $name => $value) {
+        $response->assertHeader($name, $value);
+    }
+});
+
 test('IPv4 addresses keep a bucket each', function (): void {
     foreach (range(1, 3) as $ignored) {
         proxyRequestFrom('192.0.2.10')->assertStatus(401);

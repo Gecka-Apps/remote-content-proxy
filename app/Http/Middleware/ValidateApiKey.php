@@ -35,7 +35,8 @@ class ValidateApiKey
      * Handle an incoming request by validating the API key.
      *
      * If API key requirement is disabled in config, the request passes through.
-     * Otherwise, extracts and validates the key, returning 401 on failure.
+     * Otherwise, extracts and validates the key, returning a plain-text 401
+     * on failure.
      *
      * @param Request $request The incoming HTTP request
      * @param Closure $next    The next middleware handler
@@ -48,18 +49,31 @@ class ValidateApiKey
         }
 
         if (self::extractApiKey($request) === null) {
-            return response('API key required', 401);
+            return self::unauthorized('API key required');
         }
 
         $apiKey = self::resolve($request);
 
         if ($apiKey === null) {
-            return response('Invalid API key', 401);
+            return self::unauthorized('Invalid API key');
         }
 
         $apiKey->touchLastUsed();
 
         return $next($request);
+    }
+
+    /**
+     * Build a plain-text 401 response carrying the configured security headers.
+     *
+     * @param string $message The response body
+     * @return Response The 401 response
+     */
+    private static function unauthorized(string $message): Response
+    {
+        $securityHeaders = config('proxy.security_headers');
+
+        return response($message, 401, ['Content-Type' => 'text/plain'] + (is_array($securityHeaders) ? $securityHeaders : []));
     }
 
     /**
