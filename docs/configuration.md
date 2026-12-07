@@ -126,9 +126,11 @@ The proxy blocks access to internal networks and cloud metadata endpoints by def
 
 **Blocked IPs:**
 - `127.0.0.1`, `0.0.0.0`, `::1`, `::`
-- `169.254.169.254` (AWS metadata)
-- `169.254.169.253` (Azure metadata)
-- `169.254.169.252` (GCP metadata)
+- `169.254.169.254` (instance metadata service of AWS, Azure and Google Cloud)
+- `169.254.169.253` (Amazon VPC DNS resolver)
+- `169.254.169.252`, `169.254.0.1`
+
+The link-local addresses are also inside `169.254.0.0/16`, which the blocked ranges refuse as a whole.
 
 **Blocked Ranges** (`config/proxy.php`, `blocked_ranges`):
 - Every range that is not globally routable: RFC1918, carrier-grade NAT (`100.64.0.0/10`), loopback, link-local, documentation, benchmarking, multicast, `240.0.0.0/4`

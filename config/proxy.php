@@ -258,16 +258,15 @@ return [
         '::1',
         '::',
 
-        // AWS metadata
+        // Link-local addresses, all inside 169.254.0.0/16 of the ranges below.
+        // Instance metadata service of AWS, Azure and Google Cloud
         '169.254.169.254',
 
-        // Azure metadata
+        // Amazon VPC DNS resolver
         '169.254.169.253',
 
-        // Google Cloud metadata
+        // Other link-local addresses
         '169.254.169.252',
-
-        // Link-local (already covered by the ranges below but explicit)
         '169.254.0.1',
     ],
 

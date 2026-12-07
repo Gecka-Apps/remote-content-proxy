@@ -23,7 +23,7 @@ Server-Side Request Forgery is the primary threat model for any server-side prox
 - Blocks every range that is not globally routable, from an explicit CIDR list: RFC1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), carrier-grade NAT (100.64.0.0/10), loopback, link-local, `0.0.0.0/8`, the documentation and benchmarking ranges, multicast (224.0.0.0/4) and `240.0.0.0/4`
 - Same for IPv6: `::1`, `::`, unique local (fc00::/7), link-local (fe80::/10), site-local, multicast (ff00::/8), the documentation and discard ranges
 - Blocks the IPv6 transition prefixes that embed an IPv4 address: IPv4-mapped (`::ffff:0:0/96`), IPv4-translated (`::ffff:0:0:0/96`), IPv4-compatible (`::/96`), NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`), Teredo (`2001::/32`)
-- Blocks cloud metadata IPs: `169.254.169.254` (AWS), `169.254.169.253` (Azure)
+- Blocks the cloud metadata address `169.254.169.254` (AWS, Azure, Google Cloud) and the rest of link-local `169.254.0.0/16`, the Amazon VPC DNS resolver `169.254.169.253` included
 - Explicit blocklist for `127.0.0.1`, `0.0.0.0`, `::1`, `::` and others
 - Configurable via `config('proxy.blocked_ips')` and `config('proxy.blocked_ranges')`
 
