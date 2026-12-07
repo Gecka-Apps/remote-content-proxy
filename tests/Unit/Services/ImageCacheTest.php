@@ -20,6 +20,11 @@ afterEach(function (): void {
     removeDirectory($this->cachePath);
 });
 
+function entryFilesSize(string $cachePath): int
+{
+    return array_sum(array_map('filesize', glob($cachePath . '/proxy_*')));
+}
+
 // --- Constructor / Configuration ---
 
 test('constructor creates cache directory', function (): void {
@@ -96,18 +101,11 @@ test('put does nothing when cache disabled', function (): void {
 });
 
 test('get returns null for expired entry', function (): void {
-    Config::set('proxy.cache.ttl', 1);
+    Config::set('proxy.cache.ttl', -100);
     $cache = new ImageCache();
     $url = 'https://example.com/image.png';
 
     $cache->put($url, 'content', 'image/png');
-
-    // Manually set expiration to the past
-    $cacheKey = 'proxy_' . hash('sha256', $url);
-    $metaFile = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey . '.meta';
-    $meta = json_decode(file_get_contents($metaFile), true);
-    $meta['expires_at'] = time() - 100;
-    file_put_contents($metaFile, json_encode($meta));
 
     expect($cache->get($url))->toBeNull();
 });
@@ -144,17 +142,11 @@ test('clear removes all cached entries', function (): void {
 // --- Cleanup ---
 
 test('cleanup removes expired entries', function (): void {
+    Config::set('proxy.cache.ttl', -100);
     $cache = new ImageCache();
     $url = 'https://example.com/old.png';
 
     $cache->put($url, 'old-content', 'image/png');
-
-    // Manually expire the entry
-    $cacheKey = 'proxy_' . hash('sha256', $url);
-    $metaFile = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey . '.meta';
-    $meta = json_decode(file_get_contents($metaFile), true);
-    $meta['expires_at'] = time() - 100;
-    file_put_contents($metaFile, json_encode($meta));
 
     $result = $cache->cleanup(expiredOnly: true);
 
@@ -207,7 +199,8 @@ test('get stats with entries', function (): void {
     $stats = $cache->getStats();
 
     expect($stats['count'])->toBe(2);
-    expect($stats['size'])->toBe(2000);
+    expect($stats['size'])->toBeGreaterThan(2000);
+    expect($stats['size'])->toBe(entryFilesSize($this->cachePath));
     expect($stats['oldest'])->not->toBeNull();
     expect($stats['newest'])->not->toBeNull();
 });
@@ -232,7 +225,8 @@ test('calculate cache size', function (): void {
 
     $size = $cache->calculateCacheSize();
 
-    expect($size)->toBe(1000);
+    expect($size)->toBeGreaterThan(1000);
+    expect($size)->toBe(entryFilesSize($this->cachePath));
 });
 
 // --- Lock ---
@@ -287,6 +281,40 @@ test('cleanup evicts the least recently used entry, not the oldest written', fun
 
     expect($cache->get('https://example.com/read.png'))->not->toBeNull();
     expect($cache->get('https://example.com/unread.png'))->toBeNull();
+});
+
+test('an entry is one file holding its content type with its body', function (): void {
+    $cache = new ImageCache();
+
+    $cache->put('https://example.com/a.svg', '<svg/>', 'image/svg+xml');
+
+    $files = glob($this->cachePath . '/{,.}proxy_*', GLOB_BRACE);
+    expect($files)->toHaveCount(1);
+    expect(file_get_contents($files[0]))->toContain('image/svg+xml')->toEndWith("\n<svg/>");
+});
+
+test('a body that starts like a header is returned as written', function (): void {
+    $cache = new ImageCache();
+    $body = "RCP1 {\"expires_at\":1}\nrest";
+
+    $cache->put('https://example.com/a.css', $body, 'text/css');
+
+    expect($cache->get('https://example.com/a.css'))->toBe(['content' => $body, 'content_type' => 'text/css']);
+});
+
+test('files in another layout are a miss and cleanup removes them', function (): void {
+    $cache = new ImageCache();
+    $url = 'https://example.com/legacy.png';
+    $dataFile = $this->cachePath . DIRECTORY_SEPARATOR . 'proxy_' . hash('sha256', $url);
+    file_put_contents($dataFile, 'raw body');
+    file_put_contents($dataFile . '.meta', json_encode(['content_type' => 'image/png', 'expires_at' => time() + 3600]));
+
+    expect($cache->get($url))->toBeNull();
+
+    $result = $cache->cleanup();
+
+    expect($result['orphaned'])->toBe(2);
+    expect(glob($this->cachePath . '/proxy_*'))->toBeEmpty();
 });
 
 test('cleanup removes stale temporary files and keeps fresh ones', function (): void {

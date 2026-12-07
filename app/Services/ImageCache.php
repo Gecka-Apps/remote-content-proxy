@@ -38,6 +38,15 @@ class ImageCache
     private const int STALE_TEMPORARY_AGE = 3600;
 
     /**
+     * Start of the header line of a file cache entry. The rest of the line is
+     * the JSON metadata, everything after the newline is the body.
+     */
+    private const string ENTRY_MAGIC = "RCP1 ";
+
+    /** Longest header line read back, newline included */
+    private const int MAX_HEADER_LENGTH = 4096;
+
+    /**
      * Initialize the image cache service from configuration.
      *
      * @return void
@@ -127,56 +136,73 @@ class ImageCache
     /**
      * Get cached data from file storage.
      *
-     * Reads the binary content file and its associated JSON metadata file,
-     * validates expiration, and returns the cached entry if still valid. A hit
-     * refreshes the data file mtime, so eviction removes the least recently
-     * used entries first.
+     * Reads the entry header, validates expiration, and returns the body if
+     * the entry is still valid. A hit refreshes the file mtime, so eviction
+     * removes the least recently used entries first.
      *
      * @param string $cacheKey The hashed cache key
      * @return array{content: string, content_type: string}|null Cached data or null on miss/expiry
      */
     private function getFromFile(string $cacheKey): ?array
     {
-        $filePath = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey;
-        $metaFile = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey . '.meta';
+        $path = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey;
 
-        // A concurrent cleanup can remove either file at any point, so a
-        // failed read is a miss rather than a warning.
-        $metaContent = @file_get_contents($metaFile);
-        if ($metaContent === false) {
+        // A concurrent cleanup can remove the file at any point, so a failed
+        // open is a miss rather than a warning. Once open, the handle keeps
+        // reading the entry it opened even if the file is replaced or removed.
+        $handle = @fopen($path, 'rb');
+        if ($handle === false) {
             return null;
         }
 
-        $meta = json_decode($metaContent, true);
-        if (!is_array($meta)) {
-            return null;
+        try {
+            $header = $this->readEntryHeader($handle);
+            // An expired entry stays until the refetch overwrites it or
+            // cleanup() removes it.
+            if ($header === null || !is_string($header['content_type'] ?? null) || $header['expires_at'] <= time()) {
+                return null;
+            }
+
+            $content = stream_get_contents($handle);
+        } finally {
+            fclose($handle);
         }
 
-        // Check expiration
-        if (!isset($meta['expires_at']) || $meta['expires_at'] <= time()) {
-            // Expired - clean up
-            $this->deleteFile($filePath);
-            $this->deleteFile($metaFile);
-            return null;
-        }
-
-        // Check content type exists
-        if (!isset($meta['content_type'])) {
-            return null;
-        }
-
-        $content = @file_get_contents($filePath);
         if ($content === false) {
             return null;
         }
 
-        // The data file mtime is the last use that size eviction sorts on.
-        @touch($filePath);
+        @touch($path);
 
         return [
             'content' => $content,
-            'content_type' => $meta['content_type'],
+            'content_type' => $header['content_type'],
         ];
+    }
+
+    /**
+     * Read and decode the header line of a cache entry file.
+     *
+     * Leaves the handle at the first byte of the body. Anything that is not
+     * an entry in this format (a file of another layout, a truncated header)
+     * yields null.
+     *
+     * @param resource $handle Handle opened at the start of the entry file
+     * @return array{expires_at: int}&array<string, mixed>|null The decoded header, or null if invalid
+     */
+    private function readEntryHeader($handle): ?array
+    {
+        $line = fgets($handle, self::MAX_HEADER_LENGTH);
+        if ($line === false || !str_starts_with($line, self::ENTRY_MAGIC) || !str_ends_with($line, "\n")) {
+            return null;
+        }
+
+        $header = json_decode(substr($line, strlen(self::ENTRY_MAGIC)), true);
+        if (!is_array($header) || !is_int($header['expires_at'] ?? null)) {
+            return null;
+        }
+
+        return $header;
     }
 
     /**
@@ -251,12 +277,12 @@ class ImageCache
     /**
      * Store content in the file-based cache.
      *
-     * Writes the binary content to a data file and creates a companion JSON
-     * metadata file containing content type, expiration, size, and creation time.
-     * Each file lands through a rename from a dot-prefixed temporary, so a
-     * concurrent reader sees either the previous entry or the complete new
-     * one, and a write cut short by a full disk leaves nothing behind that
-     * the proxy_* globs would pick up.
+     * An entry is one file: a header line holding the JSON metadata, then the
+     * body. It lands through a single rename from a dot-prefixed temporary, so
+     * a concurrent reader sees either the previous entry or the complete new
+     * one, never a body with another write's content type, and a write cut
+     * short by a full disk leaves nothing behind that the proxy_* globs would
+     * pick up.
      *
      * @param string $cacheKey    The hashed cache key
      * @param string $content     The binary content to store
@@ -266,49 +292,42 @@ class ImageCache
      */
     private function putToFile(string $cacheKey, string $content, string $contentType, int $expiresAt): void
     {
-        $filePath = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey;
-        $metaFile = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey . '.meta';
-
-        if (!$this->writeAtomically($filePath, $content)) {
-            Log::warning('Failed to write cache file', ['cache_key' => $cacheKey]);
-            return;
-        }
-
-        $meta = json_encode([
+        $header = self::ENTRY_MAGIC . json_encode([
             'content_type' => $contentType,
             'expires_at' => $expiresAt,
             'size' => strlen($content),
             'created_at' => time(),
-        ]);
+        ], JSON_UNESCAPED_SLASHES) . "\n";
 
-        if (!$this->writeAtomically($metaFile, $meta)) {
-            Log::warning('Failed to write cache metadata', ['cache_key' => $cacheKey]);
-            $this->deleteFile($filePath);
+        if (strlen($header) > self::MAX_HEADER_LENGTH - 1 || !$this->writeAtomically($cacheKey, $header, $content)) {
+            Log::warning('Failed to write cache file', ['cache_key' => $cacheKey]);
             return;
         }
 
-        // Schedule cleanup if needed (non-blocking check)
         $this->maybeScheduleCleanup();
     }
 
     /**
-     * Write a file through a temporary sibling and a rename.
+     * Write an entry file through a temporary sibling and a rename.
      *
      * A failed write (full disk, unwritable directory) only returns false:
      * the error handler would otherwise turn PHP's notice into an exception
      * before the temporary file is removed. A temporary file left by a killed
      * worker is removed by cleanup().
      *
-     * @param string $path    Final path of the file
-     * @param string $content Bytes to write
+     * @param string $cacheKey Name of the entry file
+     * @param string $header   Header line, newline included
+     * @param string $content  Body
      * @return bool True when the file is in place with all its bytes
      */
-    private function writeAtomically(string $path, string $content): bool
+    private function writeAtomically(string $cacheKey, string $header, string $content): bool
     {
-        $tmpPath = dirname($path) . DIRECTORY_SEPARATOR . '.' . basename($path) . '.' . uniqid('', true) . '.tmp';
+        $path = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey;
+        $tmpPath = $this->cachePath . DIRECTORY_SEPARATOR . '.' . $cacheKey . '.' . uniqid('', true) . '.tmp';
 
-        $written = @file_put_contents($tmpPath, $content);
-        if ($written !== strlen($content) || !@rename($tmpPath, $path)) {
+        // The array form writes both parts in turn without building a copy of the body.
+        $written = @file_put_contents($tmpPath, [$header, $content]);
+        if ($written !== strlen($header) + strlen($content) || !@rename($tmpPath, $path)) {
             @unlink($tmpPath);
             return false;
         }
@@ -438,43 +457,38 @@ class ImageCache
     }
 
     /**
-     * Calculate the actual total cache size by summing all data files.
+     * Calculate the actual total cache size by summing all entry files.
      *
      * @return int The total cache size in bytes
      */
     public function calculateCacheSize(): int
     {
         $currentSize = 0;
-        $files = glob($this->cachePath . DIRECTORY_SEPARATOR . 'proxy_*');
 
-        if ($files === false) {
-            return 0;
-        }
-
-        foreach ($files as $file) {
-            if (!str_ends_with($file, '.meta')) {
-                $currentSize += (int) @filesize($file);
-            }
+        foreach (glob($this->cachePath . DIRECTORY_SEPARATOR . 'proxy_*') ?: [] as $file) {
+            $currentSize += (int) @filesize($file);
         }
 
         return $currentSize;
     }
 
     /**
-     * Remove expired and orphaned entries, then evict the least recently used entries
-     * until the cache fits its maximum size, and remove stale temporary files.
+     * Remove expired and invalid entries, then evict the least recently used
+     * entries until the cache fits its maximum size, and remove stale
+     * temporary files.
      *
      * The inline size check, proxy:cache:clear --expired and
      * proxy:cache:maintain all go through here, so expiry and the size limit
-     * are judged the same way everywhere. Sizes count data files only, as
-     * calculateCacheSize() does.
+     * are judged the same way everywhere. Sizes are those of the entry files,
+     * as calculateCacheSize() counts them.
      *
      * @param bool          $expiredOnly When true, leave the size limit alone
      * @param bool          $dryRun      When true, work out what would be removed without deleting anything
-     * @param callable|null $onRemove    Called as fn(string $key, string $reason, int $size) for every entry
-     *                                   removed, with reason "expired", "orphaned" or "evicted"
+     * @param callable|null $onRemove    Called as fn(string $key, string $reason, int $size) for every file
+     *                                   removed, with reason "expired", "orphaned" (a file that is not a
+     *                                   readable entry, or a stale temporary) or "evicted"
      * @return array{removed: int, freed: int, expired: int, orphaned: int, evicted: int, size: int}
-     *               Entries removed, bytes freed, the count per reason, and the size left afterwards
+     *               Files removed, bytes freed, the count per reason, and the size left afterwards
      */
     public function cleanup(bool $expiredOnly = false, bool $dryRun = false, ?callable $onRemove = null): array
     {
@@ -488,7 +502,7 @@ class ImageCache
         $kept = [];
 
         foreach ($this->collectEntries() as $entry) {
-            if ($entry['data'] === null || $entry['meta'] === null) {
+            if ($entry['expires_at'] === null) {
                 $this->removeEntry($entry, 'orphaned', $dryRun, $onRemove, $stats);
             } elseif ($entry['expires_at'] <= $now) {
                 $this->removeEntry($entry, 'expired', $dryRun, $onRemove, $stats);
@@ -517,7 +531,7 @@ class ImageCache
         foreach (glob($this->cachePath . DIRECTORY_SEPARATOR . '.proxy_*.tmp') ?: [] as $path) {
             $stat = @stat($path);
             if ($stat !== false && $stat['mtime'] < $now - self::STALE_TEMPORARY_AGE) {
-                $entry = ['key' => basename($path), 'data' => $path, 'meta' => null, 'size' => $stat['size']];
+                $entry = ['key' => basename($path), 'path' => $path, 'size' => $stat['size']];
                 $this->removeEntry($entry, 'orphaned', $dryRun, $onRemove, $stats);
             }
         }
@@ -528,60 +542,54 @@ class ImageCache
     }
 
     /**
-     * List the file cache entries, pairing each data file with its metadata file.
+     * List the files of the file cache with what their header says.
      *
-     * An entry missing either file has null in its place. An entry whose
-     * metadata cannot be read or has no expiry gets expires_at 0, which makes
-     * it expired.
+     * Only the header line of each file is read. A file that is not a
+     * readable entry (another layout, a truncated header) has a null
+     * expires_at.
      *
-     * @return array<string, array{key: string, data: ?string, meta: ?string, size: int, mtime: int, expires_at: int}>
+     * @return list<array{key: string, path: string, size: int, mtime: int, expires_at: ?int}>
      */
     private function collectEntries(): array
     {
         $entries = [];
 
         foreach (glob($this->cachePath . DIRECTORY_SEPARATOR . 'proxy_*') ?: [] as $path) {
-            $key = basename($path, '.meta');
-            $entries[$key] ??= ['key' => $key, 'data' => null, 'meta' => null, 'size' => 0, 'mtime' => 0, 'expires_at' => 0];
-
-            if (str_ends_with($path, '.meta')) {
-                $meta = json_decode((string) @file_get_contents($path), true);
-                $entries[$key]['meta'] = $path;
-                $entries[$key]['expires_at'] = (int) ($meta['expires_at'] ?? 0);
+            $handle = @fopen($path, 'rb');
+            if ($handle === false) {
                 continue;
             }
 
-            $stat = @stat($path);
-            if ($stat === false) {
-                continue;
-            }
+            $stat = fstat($handle);
+            $header = $this->readEntryHeader($handle);
+            fclose($handle);
 
-            $entries[$key]['data'] = $path;
-            $entries[$key]['size'] = $stat['size'];
-            $entries[$key]['mtime'] = $stat['mtime'];
+            $entries[] = [
+                'key' => basename($path),
+                'path' => $path,
+                'size' => $stat === false ? 0 : $stat['size'],
+                'mtime' => $stat === false ? 0 : $stat['mtime'],
+                'expires_at' => $header['expires_at'] ?? null,
+            ];
         }
 
         return $entries;
     }
 
     /**
-     * Delete the files of one entry and account for it.
+     * Delete the file of one entry and account for it.
      *
-     * @param array{key: string, data: ?string, meta: ?string, size: int} $entry
-     * @param string                                                      $reason   "expired", "orphaned" or "evicted"
-     * @param bool                                                        $dryRun   When true, only account for the entry
-     * @param callable|null                                               $onRemove Notified of the removal
-     * @param array<string, int>                                          $stats    Counters updated in place
+     * @param array{key: string, path: string, size: int} $entry
+     * @param string                                      $reason   "expired", "orphaned" or "evicted"
+     * @param bool                                        $dryRun   When true, only account for the entry
+     * @param callable|null                               $onRemove Notified of the removal
+     * @param array<string, int>                          $stats    Counters updated in place
      * @return void
      */
     private function removeEntry(array $entry, string $reason, bool $dryRun, ?callable $onRemove, array &$stats): void
     {
         if (!$dryRun) {
-            foreach ([$entry['data'], $entry['meta']] as $path) {
-                if ($path !== null) {
-                    $this->deleteFile($path);
-                }
-            }
+            $this->deleteFile($entry['path']);
         }
 
         $stats['removed']++;
@@ -630,44 +638,30 @@ class ImageCache
     /**
      * Get cache statistics for the file-based driver.
      *
-     * Returns the count of cached items, total size, and timestamps of the
-     * least and most recent uses of an entry.
+     * Returns the count of readable entries, the size of all entry files, and
+     * the timestamps of the least and most recent uses of an entry.
      *
      * @return array{count: int, size: int, oldest: ?int, newest: ?int} Cache statistics
      */
     public function getStats(): array
     {
+        $stats = ['count' => 0, 'size' => 0, 'oldest' => null, 'newest' => null];
+
         if ($this->driver !== 'file') {
-            return ['count' => 0, 'size' => 0, 'oldest' => null, 'newest' => null];
+            return $stats;
         }
 
-        $files = glob($this->cachePath . DIRECTORY_SEPARATOR . 'proxy_*');
+        foreach ($this->collectEntries() as $entry) {
+            $stats['size'] += $entry['size'];
 
-        if ($files === false || empty($files)) {
-            return ['count' => 0, 'size' => 0, 'oldest' => null, 'newest' => null];
-        }
-
-        $count = 0;
-        $size = 0;
-        $oldest = PHP_INT_MAX;
-        $newest = 0;
-
-        foreach ($files as $file) {
-            $stat = str_ends_with($file, '.meta') ? false : @stat($file);
-            if ($stat !== false) {
-                $count++;
-                $size += $stat['size'];
-                $oldest = min($oldest, $stat['mtime']);
-                $newest = max($newest, $stat['mtime']);
+            if ($entry['expires_at'] !== null) {
+                $stats['count']++;
+                $stats['oldest'] = min($stats['oldest'] ?? PHP_INT_MAX, $entry['mtime']);
+                $stats['newest'] = max($stats['newest'] ?? 0, $entry['mtime']);
             }
         }
 
-        return [
-            'count' => $count,
-            'size' => $size,
-            'oldest' => $count > 0 ? $oldest : null,
-            'newest' => $count > 0 ? $newest : null,
-        ];
+        return $stats;
     }
 
     /**
