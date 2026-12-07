@@ -253,7 +253,7 @@ return [
     | in the log line. Covers everything that is not globally routable:
     | private, loopback, link-local, carrier-grade NAT, documentation,
     | multicast, and the IPv6 transition prefixes that embed an IPv4 address
-    | (IPv4-mapped, NAT64, 6to4, Teredo).
+    | (IPv4-mapped, IPv4-translated, NAT64, 6to4, Teredo).
     |
     */
     'blocked_ranges' => [
@@ -279,6 +279,7 @@ return [
         '::1/128' => 'loopback address',
         '::/96' => 'IPv4-compatible range',
         '::ffff:0:0/96' => 'IPv4-mapped range',
+        '::ffff:0:0:0/96' => 'IPv4-translated range',
         '64:ff9b::/96' => 'NAT64 range',
         '64:ff9b:1::/48' => 'local-use NAT64 range',
         '100::/64' => 'discard-only range',

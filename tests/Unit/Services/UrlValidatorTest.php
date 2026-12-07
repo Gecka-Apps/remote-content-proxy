@@ -284,3 +284,19 @@ test('resolve checks an ip literal with a trailing dot', function (): void {
     expect($result['valid'])->toBeFalse();
     expect($result['reason'])->toContain('blocklist');
 });
+
+// --- IPv4-translated ---
+
+test('resolve blocks ipv4 translated addresses', function (string $ip): void {
+    $result = $this->validator->resolveAndValidateHost("https://[{$ip}]/image.png");
+
+    expect($result['valid'])->toBeFalse();
+    expect($result['reason'])->toContain('IPv4-translated');
+})->with([
+    ['::ffff:0:7f00:1'],
+    ['::ffff:0:808:808'],
+]);
+
+test('config blocks ipv4 translated addresses', function (): void {
+    expect(config('proxy.blocked_ranges'))->toHaveKey('::ffff:0:0:0/96');
+});

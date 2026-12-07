@@ -69,6 +69,7 @@ class UrlValidator
         '::1/128' => 'loopback address',
         '::/96' => 'IPv4-compatible range',
         '::ffff:0:0/96' => 'IPv4-mapped range',
+        '::ffff:0:0:0/96' => 'IPv4-translated range',
         '64:ff9b::/96' => 'NAT64 range',
         '64:ff9b:1::/48' => 'local-use NAT64 range',
         '100::/64' => 'discard-only range',
