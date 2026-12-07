@@ -7,7 +7,7 @@
     "license": "AGPL-3.0-or-later",
     "version": "1.0.0",
     "require": {
-        "php": "^8.2",
+        "php": "^8.3",
         "ext-curl": "*",
         "ext-dom": "*",
         "ext-fileinfo": "*",
@@ -68,7 +68,7 @@
             "pestphp/pest-plugin": true
         },
         "platform": {
-            "php": "8.2.0"
+            "php": "8.3.0"
         }
     },
     "minimum-stability": "stable",
