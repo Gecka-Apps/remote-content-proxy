@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\ReadsConfirmation;
 use App\Services\ImageCache;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -19,8 +20,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * Artisan command to clear the image proxy cache.
  *
- * Supports clearing all cache entries or only expired entries.
- * Use proxy:cache:info to view cache statistics.
+ * Supports clearing all cache entries or only expired entries. Clearing
+ * everything asks for confirmation, and a run without one fails unless
+ * --force is given. Use proxy:cache:info to view cache statistics.
  *
  * @author Laurent Dinclaux <laurent@gecka.nc>
  * @copyright 2026 Gecka
@@ -30,6 +32,8 @@ use Illuminate\Support\Facades\Log;
 #[Description('Clear the image proxy cache (all entries or expired only)')]
 class ClearProxyCacheCommand extends Command
 {
+    use ReadsConfirmation;
+
     /**
      * Create a new command instance.
      *
@@ -45,6 +49,7 @@ class ClearProxyCacheCommand extends Command
      *
      * With --expired, removes only expired entries.
      * Without options, clears all entries (with confirmation unless --force).
+     * A run that cannot read a confirmation fails unless --force is given.
      *
      * @return int The exit status code
      */
@@ -56,10 +61,18 @@ class ClearProxyCacheCommand extends Command
             return self::SUCCESS;
         }
 
-        // Default: clear all (with confirmation)
-        if (!$this->option('force') && !$this->confirm('Are you sure you want to clear the entire proxy cache?')) {
-            $this->info('Cache clearance cancelled.');
-            return self::SUCCESS;
+        if (!$this->option('force')) {
+            $confirmed = $this->readConfirmation('Are you sure you want to clear the entire proxy cache?');
+
+            if ($confirmed === null) {
+                $this->error('No confirmation could be read: pass --force to clear the cache without one.');
+                return self::FAILURE;
+            }
+
+            if (!$confirmed) {
+                $this->info('Cache clearance cancelled.');
+                return self::SUCCESS;
+            }
         }
 
         $start = microtime(true);

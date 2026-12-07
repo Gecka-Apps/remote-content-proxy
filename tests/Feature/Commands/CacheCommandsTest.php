@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Console\Commands\ClearProxyCacheCommand;
 use Illuminate\Support\Facades\Config;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 
 beforeEach(function (): void {
     $this->cachePath = sys_get_temp_dir() . '/proxy-cache-cmd-test-' . uniqid();
@@ -98,6 +101,33 @@ test('clear default cancel', function (): void {
     // Entry should still exist
     $key = 'proxy_' . hash('sha256', 'https://example.com/a.png');
     expect($this->cachePath . DIRECTORY_SEPARATOR . $key)->toBeFile();
+});
+
+test('clear fails without force when not interactive', function (): void {
+    createCacheEntry($this->cachePath, 'https://example.com/a.png', 'content-a', time() + 3600);
+
+    $this->artisan('proxy:cache:clear', ['--no-interaction' => true])
+        ->assertExitCode(1)
+        ->expectsOutputToContain('--force');
+
+    expect(cacheEntryExists($this->cachePath, 'https://example.com/a.png'))->toBeTrue();
+});
+
+test('clear fails without force when standard input ends', function (): void {
+    createCacheEntry($this->cachePath, 'https://example.com/a.png', 'content-a', time() + 3600);
+
+    // The real question helper reads from an empty stream, as it does when
+    // a script runs the command with nothing on standard input.
+    $input = new ArrayInput([]);
+    $input->setStream(fopen('php://memory', 'r'));
+    $output = new BufferedOutput();
+
+    $command = app(ClearProxyCacheCommand::class);
+    $command->setLaravel(app());
+
+    expect($command->run($input, $output))->toBe(1)
+        ->and($output->fetch())->toContain('--force')
+        ->and(cacheEntryExists($this->cachePath, 'https://example.com/a.png'))->toBeTrue();
 });
 
 test('clear expired removes expired entries', function (): void {

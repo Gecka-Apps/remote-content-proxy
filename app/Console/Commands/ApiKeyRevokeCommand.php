@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\ReadsConfirmation;
 use App\Models\ApiKey;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -21,7 +22,7 @@ use Illuminate\Console\Command;
  * Looks up the API key by its database ID, confirms the action
  * with the operator unless --force is given, and marks the key as
  * revoked so it can no longer be used for authentication. A run
- * without a terminal fails unless --force is given.
+ * that cannot read a confirmation fails unless --force is given.
  *
  * @author Laurent Dinclaux <laurent@gecka.nc>
  * @copyright 2026 Gecka
@@ -33,6 +34,8 @@ use Illuminate\Console\Command;
 #[Description('Revoke an API key')]
 class ApiKeyRevokeCommand extends Command
 {
+    use ReadsConfirmation;
+
     /**
      * Execute the console command.
      *
@@ -58,13 +61,9 @@ class ApiKeyRevokeCommand extends Command
         }
 
         if (!$this->option('force')) {
-            $confirmed = $this->input->isInteractive()
-                && $this->confirm("Are you sure you want to revoke the API key '{$apiKey->name}'?");
+            $confirmed = $this->readConfirmation("Are you sure you want to revoke the API key '{$apiKey->name}'?");
 
-            // With --no-interaction, or when standard input ends before an
-            // answer (the question helper then turns the input
-            // non-interactive), "no" is a default nobody chose.
-            if (!$this->input->isInteractive()) {
+            if ($confirmed === null) {
                 $this->error('No confirmation could be read: pass --force to revoke the key without one.');
                 return self::FAILURE;
             }
