@@ -84,6 +84,31 @@ test('svg removes remote references', function (string $svg): void {
     'link' => '<svg xmlns="http://www.w3.org/2000/svg"><a href="https://evil.test/"><rect/></a></svg>',
 ]);
 
+test('svg runs style elements through the css sanitizer', function (): void {
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:red;behavior:url(x.htc);background:url(/x.png)}</style><rect/></svg>';
+    $result = $this->sanitizerWithProxy->sanitize($svg, 'image/svg+xml');
+    expect($result)->toContain('<style>')->toContain('fill:red');
+    expect($result)->not->toContain('behavior')->not->toContain('/x.png')->not->toContain($this->proxyBaseUrl);
+});
+
+test('svg drops a style element the css sanitizer rejects', function (): void {
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{width:expression(alert(1))}</style><rect/></svg>';
+    $result = $this->sanitizer->sanitize($svg, 'image/svg+xml');
+    expect($result)->toContain('<rect')->not->toContain('<style')->not->toContain('expression');
+});
+
+test('svg runs style attributes through the css sanitizer', function (): void {
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:red;behavior:url(x.htc);mask:url(/m.svg#m)"/></svg>';
+    $result = $this->sanitizer->sanitize($svg, 'image/svg+xml');
+    expect($result)->toContain('style="fill:red;')->not->toContain('behavior')->not->toContain('/m.svg');
+});
+
+test('svg drops a style attribute that breaks out of its declarations', function (): void {
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:red} rect{fill:blue"/></svg>';
+    $result = $this->sanitizer->sanitize($svg, 'image/svg+xml');
+    expect($result)->toContain('<rect')->not->toContain('style=');
+});
+
 test('svg keeps local references', function (): void {
     $svg = '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"/></defs>'
         . '<rect fill="url(#g)"/></svg>';

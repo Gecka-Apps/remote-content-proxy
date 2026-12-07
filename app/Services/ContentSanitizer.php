@@ -100,7 +100,10 @@ class ContentSanitizer
      * Sanitize SVG content using the enshrined/svg-sanitize library.
      *
      * Removes remote references and minifies the output to prevent
-     * external resource loading and reduce payload size.
+     * external resource loading and reduce payload size, then runs the CSS
+     * of <style> elements and style attributes through the CSS sanitizer.
+     * A document the library cannot process, such as well-formed XML whose
+     * root is not <svg>, is rejected.
      *
      * @param string $svgContent The raw SVG markup
      * @return string|null The sanitized SVG, or null if the content was rejected
@@ -111,13 +114,73 @@ class ContentSanitizer
         $sanitizer->removeRemoteReferences(true);
         $sanitizer->minify(true);
 
-        $cleanSvg = $sanitizer->sanitize($svgContent);
-
-        if ($cleanSvg === false || empty($cleanSvg)) {
+        try {
+            $cleanSvg = $sanitizer->sanitize($svgContent);
+        } catch (\Throwable $e) {
+            Log::warning('SVG sanitizer failed, rejecting content', ['error' => $e->getMessage()]);
             return null;
         }
 
-        return $cleanSvg;
+        if (!is_string($cleanSvg) || trim($cleanSvg) === '') {
+            return null;
+        }
+
+        if (!str_contains($cleanSvg, 'style')) {
+            return $cleanSvg;
+        }
+
+        return $this->sanitizeSvgStyles($cleanSvg);
+    }
+
+    /**
+     * Run the CSS held by an SVG document through the CSS sanitizer.
+     *
+     * Covers <style> elements and style attributes. Their url() references are
+     * not proxied: an SVG served as an image loads nothing, and inlined it
+     * must load nothing either, so every reference other than a fragment or
+     * a data: image becomes about:invalid. CSS the sanitizer rejects removes
+     * the element or attribute that carried it.
+     *
+     * @param string $svg SVG markup already cleaned by the SVG library
+     * @return string|null The SVG with sanitized styles, or null if it cannot be parsed again
+     */
+    private function sanitizeSvgStyles(string $svg): ?string
+    {
+        $document = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $loaded = $document->loadXML($svg, LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        if (!$loaded) {
+            return null;
+        }
+
+        $localCss = new self();
+        $xpath = new \DOMXPath($document);
+
+        foreach (iterator_to_array($xpath->query('//*[local-name()="style"]')) as $style) {
+            $css = $localCss->sanitizeCss($style->textContent);
+            if ($css === null) {
+                $style->parentNode?->removeChild($style);
+            } else {
+                $style->textContent = $css;
+            }
+        }
+
+        foreach (iterator_to_array($xpath->query('//@*[local-name()="style"]')) as $attribute) {
+            $css = $localCss->sanitizeCss('x{' . $attribute->value . '}');
+            $element = $attribute->ownerElement;
+            if ($css === null || !preg_match('/^x\{([^{}]*)\}$/', $css, $match)) {
+                $element?->removeAttributeNode($attribute);
+            } else {
+                $attribute->value = $match[1];
+            }
+        }
+
+        $result = $document->saveXML();
+
+        return $result === false ? null : $result;
     }
 
     /**
