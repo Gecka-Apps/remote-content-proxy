@@ -361,6 +361,28 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | SVG Rasterization
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, an SVG is sanitized, rendered with rsvg-convert (librsvg)
+    | and served as image/png. A document that cannot be rendered is refused:
+    | no SVG is served while this is on.
+    |
+    | binary: name or path of rsvg-convert.
+    | max_dimension: largest width or height of the PNG in pixels. A larger
+    | document, or one that declares no size, is scaled to fit.
+    | timeout: seconds one conversion may run.
+    |
+    */
+    'svg' => [
+        'rasterize' => $envBool('PROXY_SVG_TO_PNG', false),
+        'binary' => trim((string) env('PROXY_RSVG_CONVERT', '')) ?: 'rsvg-convert',
+        'max_dimension' => min(32767, max(16, $envInt('PROXY_SVG_PNG_MAX_DIMENSION', 2048))),
+        'timeout' => max(1, $envInt('PROXY_SVG_PNG_TIMEOUT', 5)),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Rate Limiting
     |--------------------------------------------------------------------------
     |

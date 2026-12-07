@@ -36,6 +36,8 @@
         <server name="PROXY_CACHE_DRIVER" value="file"/>
         <env name="PROXY_CACHE_PATH" value="storage/framework/testing/proxy-cache" force="true"/>
         <server name="PROXY_CACHE_PATH" value="storage/framework/testing/proxy-cache"/>
+        <env name="PROXY_SVG_TO_PNG" value="false" force="true"/>
+        <server name="PROXY_SVG_TO_PNG" value="false"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

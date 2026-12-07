@@ -8,6 +8,7 @@ use App\Http\Middleware\ValidateApiKey;
 use App\Services\ContentSanitizer;
 use App\Services\ContentTypeDetector;
 use App\Services\ImageCache;
+use App\Services\SvgRasterizer;
 use App\Services\UrlValidator;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
@@ -32,7 +33,8 @@ class ProxyServiceProvider extends ServiceProvider
      * Register application services.
      *
      * Binds ImageCache, ContentSanitizer, ContentTypeDetector as singletons,
-     * and registers UrlValidator with its configuration dependencies.
+     * and registers UrlValidator and SvgRasterizer with their configuration
+     * dependencies.
      *
      * @return void
      */
@@ -45,6 +47,15 @@ class ProxyServiceProvider extends ServiceProvider
         $this->app->singleton(ContentSanitizer::class, function () {
             return new ContentSanitizer(
                 proxyBaseUrl: config('proxy.base_url'),
+            );
+        });
+
+        $this->app->singleton(SvgRasterizer::class, function () {
+            return new SvgRasterizer(
+                binary: config('proxy.svg.binary'),
+                maxDimension: config('proxy.svg.max_dimension'),
+                timeout: config('proxy.svg.timeout'),
+                maxOutput: config('proxy.max_file_size'),
             );
         });
 

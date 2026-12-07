@@ -26,6 +26,7 @@ use Psr\Http\Client\RequestExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 use App\Support\BoundedStream;
 use App\Services\ImageCache;
+use App\Services\SvgRasterizer;
 use App\Services\UrlValidator;
 use App\Services\ContentSanitizer;
 use App\Services\ContentTypeDetector;
@@ -60,9 +61,12 @@ class RemoteContentProxyController extends Controller
     private string $logLevel;
     private bool $logFullUrlOnError;
     private bool $respectClientCacheHeaders;
+    private bool $rasterizeSvg;
 
     private const LOG_MINIMAL = 'minimal';
     private const LOG_VERBOSE = 'verbose';
+
+    private const SVG = 'image/svg+xml';
 
     /** Maximum number of redirects followed for one resource */
     private const MAX_REDIRECTS = 5;
@@ -74,12 +78,14 @@ class RemoteContentProxyController extends Controller
      * @param UrlValidator        $urlValidator         The URL validation service
      * @param ContentSanitizer    $contentSanitizer     The content sanitization service
      * @param ContentTypeDetector $contentTypeDetector  The content type detection service
+     * @param SvgRasterizer       $svgRasterizer        The SVG to PNG conversion service
      */
     public function __construct(
         private ImageCache $cache,
         private UrlValidator $urlValidator,
         private ContentSanitizer $contentSanitizer,
         private ContentTypeDetector $contentTypeDetector,
+        private SvgRasterizer $svgRasterizer,
     ) {
         $this->allowedContentTypes = config('proxy.allowed_content_types');
         $this->maxFileSize = config('proxy.max_file_size');
@@ -95,6 +101,7 @@ class RemoteContentProxyController extends Controller
         $this->logLevel = config('proxy.logging.level');
         $this->logFullUrlOnError = config('proxy.logging.log_full_url_on_error');
         $this->respectClientCacheHeaders = config('proxy.cache.respect_client_cache_headers');
+        $this->rasterizeSvg = config('proxy.svg.rasterize');
     }
 
     /**
@@ -143,7 +150,7 @@ class RemoteContentProxyController extends Controller
             // Try to get from cache first (unless bypassed)
             $cachedData = null;
             if (!$bypassCache) {
-                $cachedData = $this->cache->get($url);
+                $cachedData = $this->cached($url);
             }
 
             if ($cachedData !== null) {
@@ -167,7 +174,7 @@ class RemoteContentProxyController extends Controller
                 if ($lock === null) {
                     // Could not acquire lock (timeout or error)
                     // Check cache again in case another request filled it while we waited
-                    $cachedData = $this->cache->get($url);
+                    $cachedData = $this->cached($url);
                     if ($cachedData !== null) {
                         $this->logVerbose('Cache hit after lock timeout', $url);
                         return $this->contentResponse($cachedData['content'], $cachedData['content_type']);
@@ -181,7 +188,7 @@ class RemoteContentProxyController extends Controller
             try {
                 // Double-check cache after acquiring lock
                 if ($lock !== null) {
-                    $cachedData = $this->cache->get($url);
+                    $cachedData = $this->cached($url);
                     if ($cachedData !== null) {
                         $this->logVerbose('Cache hit after lock acquired', $url);
                         return $this->contentResponse($cachedData['content'], $cachedData['content_type']);
@@ -441,7 +448,8 @@ class RemoteContentProxyController extends Controller
      *
      * Detects or verifies the content type, enforces size limits (with a
      * separate limit for video), and passes the content through the
-     * sanitization pipeline.
+     * sanitization pipeline. With SVG rasterization on, a sanitized SVG is
+     * then rendered and returned as PNG.
      *
      * @param string      $url         The original request URL (for logging)
      * @param string      $content     The fetched binary content
@@ -490,10 +498,44 @@ class RemoteContentProxyController extends Controller
             return null;
         }
 
+        if ($this->rasterizeSvg && $parsedContentType === self::SVG) {
+            $png = $this->svgRasterizer->rasterize($sanitizedContent);
+            if ($png === null) {
+                $this->logError('FETCH_FAILED', 'SVG to PNG conversion failed', $url);
+                return null;
+            }
+
+            return [
+                'content' => $png,
+                'content_type' => 'image/png',
+            ];
+        }
+
         return [
             'content' => $sanitizedContent,
             'content_type' => $parsedContentType,
         ];
+    }
+
+    /**
+     * Read a resource from the cache.
+     *
+     * An SVG entry counts as a miss while SVG rasterization is on, so an
+     * entry stored before it was enabled is fetched again and replaced by
+     * its PNG.
+     *
+     * @param string $url The resource URL
+     * @return array{content: string, content_type: string}|null The cached data, or null on a miss
+     */
+    private function cached(string $url): ?array
+    {
+        $cachedData = $this->cache->get($url);
+
+        if ($cachedData !== null && $this->rasterizeSvg && $cachedData['content_type'] === self::SVG) {
+            return null;
+        }
+
+        return $cachedData;
     }
 
     /**
