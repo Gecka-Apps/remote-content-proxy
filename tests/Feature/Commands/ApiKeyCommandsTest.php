@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Console\Commands\ApiKeyRevokeCommand;
 use App\Models\ApiKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 
 use function Pest\Laravel\{assertDatabaseCount, assertDatabaseHas};
 
@@ -165,4 +168,41 @@ test('revoke command with already revoked key', function (): void {
     $this->artisan('apikey:revoke', ['id' => $apiKey->id])
         ->assertExitCode(0)
         ->expectsOutputToContain('already revoked');
+});
+
+test('revoke command with force skips the confirmation', function (): void {
+    $apiKey = ApiKey::generate('Test Key');
+
+    $this->artisan('apikey:revoke', ['id' => $apiKey->id, '--force' => true])
+        ->assertExitCode(0)
+        ->expectsOutputToContain('has been revoked');
+
+    expect($apiKey->fresh()->revoked_at)->not->toBeNull();
+});
+
+test('revoke command fails without force when not interactive', function (): void {
+    $apiKey = ApiKey::generate('Test Key');
+
+    $this->artisan('apikey:revoke', ['id' => $apiKey->id, '--no-interaction' => true])
+        ->assertExitCode(1)
+        ->expectsOutputToContain('--force');
+
+    expect($apiKey->fresh()->revoked_at)->toBeNull();
+});
+
+test('revoke command fails without force when standard input ends', function (): void {
+    $apiKey = ApiKey::generate('Test Key');
+
+    // The real question helper reads from an empty stream, as it does when
+    // a script runs the command with nothing on standard input.
+    $input = new ArrayInput(['id' => (string) $apiKey->id]);
+    $input->setStream(fopen('php://memory', 'r'));
+    $output = new BufferedOutput();
+
+    $command = app(ApiKeyRevokeCommand::class);
+    $command->setLaravel(app());
+
+    expect($command->run($input, $output))->toBe(1)
+        ->and($output->fetch())->toContain('--force')
+        ->and($apiKey->fresh()->revoked_at)->toBeNull();
 });
