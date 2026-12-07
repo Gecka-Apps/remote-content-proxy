@@ -86,7 +86,7 @@ This allows users to force refresh content with Ctrl+F5 in their browser. Set to
 
 With `PROXY_SVG_TO_PNG=true`, a response that would have been `image/svg+xml` is `image/png`: the client never receives SVG markup. This needs the `rsvg-convert` binary of librsvg (`apt install librsvg2-bin` on Debian and Ubuntu) and a PHP that may start processes, so `proc_open` must not be in `disable_functions`.
 
-- The PNG has the size the SVG declares, in CSS pixels at 96 dpi (`width` and `height`, or the `viewBox` when they are missing or relative). It is not enlarged for high density screens.
+- The PNG has the size the SVG declares, in CSS pixels at 96 dpi (`width` and `height`, or the `viewBox` when they are missing or relative). It is not enlarged for high density screens. A size set through CSS on the root element is ignored, and the renderer is always given the size of the output, so it cannot be led into drawing a larger image than the one computed here.
 - An SVG larger than `PROXY_SVG_PNG_MAX_DIMENSION` on either side is scaled down to fit, keeping its proportions. One that declares neither a size nor a `viewBox` is scaled to fit that same square.
 - An SVG that cannot be rendered (missing binary, timeout, invalid document, PNG over `PROXY_MAX_FILE_SIZE`) gets a `502`, and the cause is logged as a warning. The SVG itself is never served as a fallback.
 - Animations and scripts do not survive: the PNG is the first frame. Text is drawn with the fonts installed on the server.
