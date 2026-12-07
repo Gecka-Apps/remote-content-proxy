@@ -32,6 +32,24 @@ test('stays closed once exceeded', function (): void {
     expect((string) $stream)->toBe('');
 });
 
+test('lowerLimit tightens the limit', function (): void {
+    $stream = new BoundedStream(10);
+
+    $stream->lowerLimit(4);
+
+    expect($stream->limit())->toBe(4);
+    expect($stream->write('abcde'))->toBe(0);
+    expect($stream->exceeded())->toBeTrue();
+});
+
+test('lowerLimit never raises the limit', function (): void {
+    $stream = new BoundedStream(4);
+
+    $stream->lowerLimit(10);
+
+    expect($stream->limit())->toBe(4);
+});
+
 test('reject marks the stream before any write', function (): void {
     $stream = new BoundedStream(100);
 

@@ -291,11 +291,13 @@ class RemoteContentProxyController extends Controller
      * link costs one round trip instead of holding the worker through the
      * whole backoff schedule.
      *
-     * The body is downloaded into a BoundedStream capped at the largest
-     * configured size, so a server that streams without end, lies about
-     * its Content-Length or serves a compression bomb is cut off at the
-     * cap instead of filling the worker's memory. The per-type limit is
-     * applied afterwards by processContent().
+     * The body is downloaded into a BoundedStream, so a server that
+     * streams without end, lies about its Content-Length or serves a
+     * compression bomb is cut off at the cap instead of filling the
+     * worker's memory. The cap starts at the largest configured size and
+     * drops to the limit of the announced Content-Type once the headers
+     * arrive; processContent() checks the limit of the type it settles on
+     * again, since that type can differ from the announced one.
      *
      * @param string $url        The URL to request
      * @param string $resolvedIp The IP address the host must resolve to
@@ -330,6 +332,9 @@ class RemoteContentProxyController extends Controller
                     'sink' => $sink,
                     // Give up before the body starts when its announced size is already too big
                     'on_headers' => function (ResponseInterface $headers) use ($sink) {
+                        $announcedType = $this->contentTypeDetector->parseContentType($headers->getHeaderLine('Content-Type'));
+                        $sink->lowerLimit($this->maxSizeFor($announcedType));
+
                         $length = $headers->getHeaderLine('Content-Length');
                         if ($length !== '' && (int) $length > $sink->limit()) {
                             $sink->reject();
@@ -352,7 +357,7 @@ class RemoteContentProxyController extends Controller
                 $failure = "HTTP {$response->status()}";
             } catch (ConnectionException $e) {
                 if ($sink->exceeded()) {
-                    $this->logError('FETCH_FAILED', "File too large: exceeds {$cap} bytes", $url);
+                    $this->logError('FETCH_FAILED', "File too large: exceeds {$sink->limit()} bytes", $url);
                     return null;
                 }
 
@@ -420,8 +425,7 @@ class RemoteContentProxyController extends Controller
 
         // Check file size with appropriate limit based on content type
         $contentSize = strlen($content);
-        $isVideo = str_starts_with($parsedContentType, 'video/');
-        $maxSize = $isVideo ? $this->maxVideoSize : $this->maxFileSize;
+        $maxSize = $this->maxSizeFor($parsedContentType);
 
         if ($contentSize > $maxSize) {
             $this->logError('FETCH_FAILED', "File too large: {$contentSize} bytes (max: {$maxSize})", $url);
@@ -439,6 +443,18 @@ class RemoteContentProxyController extends Controller
             'content' => $sanitizedContent,
             'content_type' => $parsedContentType,
         ];
+    }
+
+    /**
+     * Size limit for a MIME type: the video limit for video/*, the file
+     * limit for everything else.
+     *
+     * @param string $contentType The lowercase MIME type, possibly empty
+     * @return int The limit in bytes
+     */
+    private function maxSizeFor(string $contentType): int
+    {
+        return str_starts_with($contentType, 'video/') ? $this->maxVideoSize : $this->maxFileSize;
     }
 
     /**

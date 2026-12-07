@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\ApiKey;
 use App\Services\ImageCache;
+use GuzzleHttp\Psr7\Response as Psr7Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -258,6 +259,54 @@ test('proxy rejects oversized file', function (): void {
         ->get('/i/' . $encoded);
 
     $response->assertStatus(502);
+});
+
+test('proxy caps a non-video download at the file size as soon as headers arrive', function (): void {
+    Config::set('proxy.max_file_size', 1000);
+    Config::set('proxy.max_video_size', 5000);
+
+    $refused = false;
+    $limit = null;
+    Http::fake(function ($request, array $options) use (&$refused, &$limit) {
+        try {
+            $options['on_headers'](new Psr7Response(200, ['Content-Type' => 'image/png; charset=binary', 'Content-Length' => '3000']));
+        } catch (\RuntimeException) {
+            $refused = true;
+        }
+        $limit = $options['sink']->limit();
+
+        return Http::response('', 200, ['Content-Type' => 'image/png']);
+    });
+
+    $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/big.png'));
+
+    expect($refused)->toBeTrue();
+    expect($limit)->toBe(1000);
+});
+
+test('proxy allows a video download up to the video size', function (): void {
+    Config::set('proxy.max_file_size', 1000);
+    Config::set('proxy.max_video_size', 5000);
+
+    $refused = false;
+    $limit = null;
+    Http::fake(function ($request, array $options) use (&$refused, &$limit) {
+        try {
+            $options['on_headers'](new Psr7Response(200, ['Content-Type' => 'video/mp4', 'Content-Length' => '3000']));
+        } catch (\RuntimeException) {
+            $refused = true;
+        }
+        $limit = $options['sink']->limit();
+
+        return Http::response('', 200, ['Content-Type' => 'video/mp4']);
+    });
+
+    $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/clip.mp4'));
+
+    expect($refused)->toBeFalse();
+    expect($limit)->toBe(5000);
 });
 
 // --- Error handling ---

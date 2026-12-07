@@ -89,6 +89,18 @@ final class BoundedStream implements StreamInterface
     }
 
     /**
+     * Lower the limit, once the response headers tell which cap applies.
+     * A value above the current limit is ignored.
+     *
+     * @param int $limit The new maximum number of bytes
+     * @return void
+     */
+    public function lowerLimit(int $limit): void
+    {
+        $this->limit = min($this->limit, $limit);
+    }
+
+    /**
      * Whether a write was refused because of the limit.
      *
      * @return bool
