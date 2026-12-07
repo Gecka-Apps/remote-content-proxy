@@ -385,9 +385,10 @@ class ImageCache
     /**
      * Check if cleanup is needed and perform it inline.
      *
-     * Uses a marker file to throttle size checks to every 5 minutes.
-     * When the cache exceeds the configured threshold, expired entries
-     * are removed and LRU eviction is triggered automatically.
+     * Uses a marker file to throttle size checks to every 5 minutes, which
+     * keeps the full recount of the cache directory off most writes. When the
+     * cache exceeds the configured threshold, expired entries are removed,
+     * and above the maximum size the oldest entries are evicted.
      *
      * @return void
      */
@@ -404,7 +405,7 @@ class ImageCache
 
         file_put_contents($markerFile, (string) time());
 
-        $currentSize = $this->estimateCacheSize();
+        $currentSize = $this->calculateCacheSize();
         $threshold = $this->maxCacheSize * ($this->cleanupThreshold / 100);
 
         if ($currentSize > $threshold) {
@@ -426,28 +427,7 @@ class ImageCache
     }
 
     /**
-     * Estimate cache size without iterating all files.
-     *
-     * Uses a cached size file if available; falls back to full calculation.
-     *
-     * @return int The estimated cache size in bytes
-     */
-    private function estimateCacheSize(): int
-    {
-        $sizeFile = $this->cachePath . DIRECTORY_SEPARATOR . '.cache_size';
-
-        if (file_exists($sizeFile)) {
-            return (int) file_get_contents($sizeFile);
-        }
-
-        // Full calculation if no estimate exists
-        return $this->calculateCacheSize();
-    }
-
-    /**
      * Calculate the actual total cache size by summing all data files.
-     *
-     * Persists the calculated size to a marker file for future estimates.
      *
      * @return int The total cache size in bytes
      */
@@ -465,12 +445,6 @@ class ImageCache
                 $currentSize += filesize($file);
             }
         }
-
-        // Cache the size estimate
-        file_put_contents(
-            $this->cachePath . DIRECTORY_SEPARATOR . '.cache_size',
-            (string) $currentSize,
-        );
 
         return $currentSize;
     }
@@ -534,9 +508,6 @@ class ImageCache
                 $freed += $result['freed'];
             }
         }
-
-        // Update size estimate
-        $this->calculateCacheSize();
 
         return ['removed' => $removed, 'freed' => $freed];
     }
@@ -613,8 +584,6 @@ class ImageCache
                 }
             }
 
-            // Clear size estimate
-            $this->deleteFile($this->cachePath . DIRECTORY_SEPARATOR . '.cache_size');
             $this->deleteFile($this->cachePath . DIRECTORY_SEPARATOR . '.last_size_check');
         } elseif ($this->driver === 'redis') {
             try {

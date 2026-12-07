@@ -271,3 +271,19 @@ test('cleanup enforces size limit', function (): void {
     // Should have removed the oldest entry to get under limit
     expect($result['removed'])->toBeGreaterThanOrEqual(1);
 });
+
+test('writes keep the cache under its maximum size', function (): void {
+    Config::set('proxy.cache.max_size', 1000);
+    $cache = new ImageCache();
+    $marker = $this->cachePath . DIRECTORY_SEPARATOR . '.last_size_check';
+
+    for ($i = 0; $i < 8; $i++) {
+        // Each write lands after the 5-minute throttle has run out.
+        if (file_exists($marker)) {
+            file_put_contents($marker, (string) (time() - 301));
+        }
+        $cache->put("https://example.com/{$i}.png", str_repeat('x', 400), 'image/png');
+    }
+
+    expect($cache->calculateCacheSize())->toBeLessThanOrEqual(1000);
+});
