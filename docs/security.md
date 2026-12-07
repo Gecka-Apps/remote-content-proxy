@@ -16,15 +16,20 @@ Server-Side Request Forgery is the primary threat model for any server-side prox
 - Blocks `localhost`, `*.local`, `*.internal`, and other internal hostnames
 - Blocks cloud metadata endpoints: `metadata.google.internal`, `kubernetes.default.svc`
 - Subdomain matching: blocking `evil.com` also blocks `sub.evil.com`
+- A trailing dot is ignored when matching: `localhost.` is `localhost`
 - Configurable via `config('proxy.blocked_domains')`
 
 **IP Validation**
 - Blocks every range that is not globally routable, from an explicit CIDR list: RFC1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), carrier-grade NAT (100.64.0.0/10), loopback, link-local, `0.0.0.0/8`, the documentation and benchmarking ranges, multicast (224.0.0.0/4) and `240.0.0.0/4`
 - Same for IPv6: `::1`, `::`, unique local (fc00::/7), link-local (fe80::/10), site-local, multicast (ff00::/8), the documentation and discard ranges
-- Blocks the IPv6 transition prefixes that embed an IPv4 address: IPv4-mapped (`::ffff:0:0/96`), IPv4-compatible (`::/96`), NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`), Teredo (`2001::/32`)
+- Blocks the IPv6 transition prefixes that embed an IPv4 address: IPv4-mapped (`::ffff:0:0/96`), IPv4-translated (`::ffff:0:0:0/96`), IPv4-compatible (`::/96`), NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`), Teredo (`2001::/32`)
 - Blocks cloud metadata IPs: `169.254.169.254` (AWS), `169.254.169.253` (Azure)
 - Explicit blocklist for `127.0.0.1`, `0.0.0.0`, `::1`, `::` and others
 - Configurable via `config('proxy.blocked_ips')` and `config('proxy.blocked_ranges')`
+
+**Numeric Host Forms**
+- A host whose last label is all digits or starts with `0x` (`2130706433`, `0x7f000001`, `017700000001`, `127.1`) is refused unless it is a plain dotted-quad address
+- cURL reads these forms as IPv4 addresses and connects to them without consulting `CURLOPT_RESOLVE`, so they would bypass both the IP checks and the DNS pinning
 
 **IPv6-Mapped IPv4 Detection**
 - Detects `::ffff:127.0.0.1` (dotted-decimal mapped)
@@ -41,7 +46,8 @@ Server-Side Request Forgery is the primary threat model for any server-side prox
 - Redirects are never followed by the HTTP client (`allow_redirects` is off); the proxy follows them itself, one hop at a time, up to 5 hops
 - Each `Location:` target (relative ones resolved against the current URL) is resolved and validated against the same SSRF rules as the original URL
 - The next hop is pinned via `CURLOPT_RESOLVE` to the IP that was just validated, so the DNS pinning survives every redirect
-- Only HTTP/HTTPS redirect protocols allowed (`CURLOPT_REDIR_PROTOCOLS`)
+- cURL never follows a redirect itself, so the scheme of every hop goes through the same `allowed_schemes` check
+- All hops share the total time budget (`PROXY_TOTAL_TIMEOUT`)
 
 ### 2. URL Validation
 
@@ -79,8 +85,9 @@ Server-Side Request Forgery is the primary threat model for any server-side prox
 **Size Limits**
 - Default: 10 MB for images/CSS/fonts, 50 MB for videos
 - Configurable via `PROXY_MAX_FILE_SIZE` and `PROXY_MAX_VIDEO_SIZE`
-- Enforced while downloading, not after: the body goes into a sink capped at the larger of the two limits, and cURL aborts the transfer as soon as the cap is crossed. A server that streams without end, announces a wrong `Content-Length` or serves a compression bomb (the cap counts decompressed bytes) cannot fill the worker's memory. A `Content-Length` above the cap is refused before the body starts
-- The per-type limit is applied to the downloaded body afterwards
+- The cap is chosen from the announced `Content-Type` as soon as the headers arrive: the video limit for `video/*`, the file limit for anything else, a missing type included
+- Enforced while downloading, not after: a `Content-Length` above the cap is refused before the body starts, and cURL aborts the transfer as soon as the body crosses the cap. A server that streams without end, announces a wrong `Content-Length` or serves a compression bomb (the cap counts decompressed bytes) cannot fill the worker's memory
+- The limit of the type finally retained (which magic byte detection can change) is applied to the downloaded body afterwards
 
 **SVG Sanitization** (`enshrined/svg-sanitize`)
 - Removes `<script>` tags and all JavaScript event handlers
@@ -121,15 +128,16 @@ This allows CSS sub-resources (background images, fonts) to remain functional wh
 
 **SSL/TLS**
 - Certificate validation is enforced (cURL defaults)
-- Only HTTP and HTTPS protocols allowed at the cURL level (`CURLOPT_PROTOCOLS`)
+- Only HTTP and HTTPS protocols allowed at the cURL level (Guzzle's `protocols` option, which sets `CURLOPT_PROTOCOLS`)
 
 **Timeout Controls**
 - Connection timeout: 10s (configurable via `PROXY_CONNECT_TIMEOUT`)
-- Transfer timeout: 10s (configurable via `PROXY_TIMEOUT`)
+- Transfer timeout: 10s per attempt (configurable via `PROXY_TIMEOUT`)
+- Total timeout: 30s for one resource, across every redirect hop, retry and backoff delay (configurable via `PROXY_TOTAL_TIMEOUT`). Each attempt gets at most what remains of it, and a retry whose backoff delay would reach it is not made
 - Low-speed detection: transfer aborted if speed drops below 1000 bytes/sec for 10s
 
 **Retry with Exponential Backoff**
-- Up to 3 attempts (configurable) with exponential delays (1s, 2s)
+- Up to 3 attempts per redirect hop (`PROXY_MAX_RETRIES`, values below 1 count as 1) with exponential delays (1s, 2s)
 - Only connection failures and 5xx answers are retried; a 4xx or a redirect is handled at once, so a dead link does not hold a worker through the backoff schedule
 - Each retry is logged for monitoring
 
@@ -142,10 +150,14 @@ This allows CSS sub-resources (background images, fonts) to remain functional wh
 - Lookup: `hash('sha256', $input)` is compared against stored hash
 - Supports revocation with timestamp
 - Multiple authentication methods: `Authorization: Bearer`, `X-API-Key` header, `?api_key=` query parameter
-- Configurable via `PROXY_REQUIRE_API_KEY`
+- Configurable via `PROXY_REQUIRE_API_KEY`: only an explicit false value (`false`, `0`, `off`, `no`) disables it, an empty or unrecognised value keeps it on
+- A missing or invalid key gets a `text/plain` `401` with the security headers
 
 **Rate Limiting**
-- Per API key when the request carries a valid one, per client IP otherwise; an unknown or revoked key does not open a bucket of its own, the attempts count against the IP
+- Per API key when the request carries a valid one, per client address otherwise; an unknown or revoked key does not open a bucket of its own, the attempts count against the address
+- A client address is bucketed by its IPv4 address, or by its /64 prefix for IPv6, since an IPv6 subscriber usually holds a whole /64 and can pick any address in it. An IPv4-mapped address counts as its IPv4 address
+- `X-Forwarded-For` is honoured only from the reverse proxies listed in `TRUSTED_PROXIES`; behind an unlisted proxy every client without a valid key shares the proxy's bucket
+- Exceeding the limit gets a `text/plain` `429` with body `Too Many Requests`, `Retry-After`, the `X-RateLimit-*` headers and the security headers
 - Each key may carry its own allowance (`apikey:create --rate-limit`, `apikey:limit`); a key without one uses `PROXY_RATE_LIMIT_MAX_REQUESTS`. The window is the same for every key
 - Default: 100 requests per 60 seconds
 - Configurable via `PROXY_RATE_LIMIT_*`
@@ -157,7 +169,7 @@ This allows CSS sub-resources (background images, fonts) to remain functional wh
 
 ### 6. Response Hardening
 
-All responses (success and error) include security headers:
+Every response of `/i/{base64Url}` includes security headers: content, errors from the controller, `401` and `429`. Responses outside that route (`/`, `/up`, the `404` for an unknown path or a segment the route refuses) do not.
 
 | Header | Value | Purpose |
 |---|---|---|
@@ -167,7 +179,7 @@ All responses (success and error) include security headers:
 | `Referrer-Policy` | `no-referrer` | Prevents referer header leakage |
 
 Successful responses also include:
-- `Cache-Control: public, max-age=86400, immutable` for client-side caching
+- `Cache-Control: private, max-age=86400, immutable`, so the browser keeps the content and a shared cache does not replay a response served behind an API key
 
 ### 7. Cache Security
 
@@ -187,13 +199,14 @@ Security events are logged with structured context:
 | Blocked port | WARNING | Port number, hostname |
 | Invalid URL | ERROR | URL hash, validation details |
 | Fetch failure | ERROR | URL hash, HTTP status, attempts |
-| Auth failure | Middleware | Via Laravel's 401 response |
-| Rate limit | Middleware | Via Laravel's rate limiter |
 | CSS injection | WARNING | Injection type detected |
-| Redirect to blocked URL | ERROR | Original URL, block reason |
-| Too many redirects | ERROR | Original URL, hop limit |
+| Redirect to blocked URL | ERROR | Original URL hash, block reason, target host or address |
+| Too many redirects | ERROR | Original URL hash, hop limit |
+| Total timeout reached | ERROR | URL hash, attempts made |
 
-URL hashing in logs prevents sensitive data leakage. Full URL logging can be enabled for debugging via `PROXY_LOG_FULL_URL=true`.
+Authentication failures (`401`) and rate limit rejections (`429`) are not logged by the application; they appear in the web server access log.
+
+By default, logs carry a hash of the URL and its host, never the URL itself: URLs in cURL error messages and in malformed redirect targets are replaced with `[url hidden]`, and a path segment that does not decode is logged by its length. `PROXY_LOG_FULL_URL=true` adds the full URL, for debugging.
 
 ## Limitations
 
@@ -212,7 +225,7 @@ URL hashing in logs prevents sensitive data leakage. Full URL logging can be ena
 3. **Use HTTPS** for the proxy itself
 4. **Monitor logs** for recurring blocked ports — this may indicate legitimate resources on non-standard ports
 5. **Keep dependencies updated** (`enshrined/svg-sanitize`, `sabberworm/php-css-parser`)
-6. **Disable full URL logging** in production if URLs may contain sensitive data (`PROXY_LOG_FULL_URL=false`)
+6. **Keep full URL logging off** in production (`PROXY_LOG_FULL_URL`, off by default): URLs may carry tokens or personal data
 7. **Configure rate limits** based on expected usage patterns, with a larger allowance for a key shared by many users (a webmail) than for a personal one
 8. **Review blocked domains** and add organization-specific entries
 9. **Disable client cache bypass** in production (`PROXY_CACHE_RESPECT_CLIENT_HEADERS=false`)

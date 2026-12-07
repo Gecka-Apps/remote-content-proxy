@@ -44,7 +44,7 @@ Behind a reverse proxy that forwards HTTP to the application (HAProxy, an nginx 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PROXY_RATE_LIMIT_ENABLED` | `true` | Enable rate limiting |
-| `PROXY_RATE_LIMIT_MAX_REQUESTS` | `100` | Max requests per window for a key without an allowance of its own (`apikey:limit`), and for requests without a valid key (counted per IP) |
+| `PROXY_RATE_LIMIT_MAX_REQUESTS` | `100` | Max requests per window for a key without an allowance of its own (`apikey:limit`), and for requests without a valid key (counted per IPv4 address, or per /64 prefix for IPv6) |
 | `PROXY_RATE_LIMIT_WINDOW` | `60` | Time window in seconds |
 
 ### Caching
@@ -110,7 +110,7 @@ A few lists have no environment variable and are edited in `config/proxy.php`:
 | `allowed_schemes` | `http, https` | URL schemes accepted |
 | `allowed_content_types` | see below | MIME types served |
 | `blocked_domains`, `blocked_ips`, `blocked_ranges` | see below | Destinations refused |
-| `security_headers` | see below | Headers added to every response |
+| `security_headers` | see below | Headers added to the responses of `/i/{base64Url}` |
 
 ## Blocked Domains & IPs
 
@@ -131,11 +131,11 @@ The proxy blocks access to internal networks and cloud metadata endpoints by def
 **Blocked Ranges** (`config/proxy.php`, `blocked_ranges`):
 - Every range that is not globally routable: RFC1918, carrier-grade NAT (`100.64.0.0/10`), loopback, link-local, documentation, benchmarking, multicast, `240.0.0.0/4`
 - IPv6 unique local, link-local, site-local, multicast, documentation, discard
-- The IPv6 transition prefixes carrying an IPv4 address: IPv4-mapped, IPv4-compatible, NAT64, 6to4, Teredo
+- The IPv6 transition prefixes carrying an IPv4 address: IPv4-mapped, IPv4-translated, IPv4-compatible, NAT64, 6to4, Teredo
 
 ## Security Headers
 
-All responses include these security headers:
+Every response of `/i/{base64Url}` includes these security headers: content, errors from the controller, and the `401` and `429` answers. Responses outside that route (`/`, `/up`, a `404` for an unknown path or a segment the route refuses) do not carry them.
 
 ```
 X-Content-Type-Options: nosniff
