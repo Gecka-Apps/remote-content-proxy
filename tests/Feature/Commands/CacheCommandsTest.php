@@ -213,10 +213,11 @@ test('maintain removes metadata files of another layout', function (): void {
     expect($metaFile)->not->toBeFile();
 });
 
-test('maintain fails for non file driver', function (): void {
+test('maintain succeeds with nothing to do on the redis driver', function (): void {
     Config::set('proxy.cache.driver', 'redis');
 
     $this->artisan('proxy:cache:maintain')
-        ->assertExitCode(1)
-        ->expectsOutputToContain('only supported for file driver');
+        ->assertExitCode(0)
+        ->expectsOutputToContain('Nothing to maintain: the redis driver')
+        ->doesntExpectOutputToContain('Starting proxy cache maintenance');
 });

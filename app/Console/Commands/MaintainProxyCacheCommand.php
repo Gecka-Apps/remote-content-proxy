@@ -19,8 +19,10 @@ use Illuminate\Console\Command;
  * Artisan command for scheduled cache maintenance.
  *
  * Runs ImageCache::cleanup(): removes expired and orphaned entries, then
- * evicts the least recently used entries until the cache fits the configured size limit.
- * Supports dry-run mode and per-entry output.
+ * evicts the least recently used entries until the cache fits the configured size limit,
+ * and removes temporary files left by writes that never completed.
+ * Supports dry-run mode and per-entry output. The Redis driver needs no
+ * maintenance: the command says so and succeeds.
  *
  * @author Laurent Dinclaux <laurent@gecka.nc>
  * @copyright 2026 Gecka
@@ -50,13 +52,14 @@ class MaintainProxyCacheCommand extends Command
     /**
      * Execute the console command.
      *
-     * @return int The exit status code (SUCCESS or FAILURE)
+     * @return int The exit status code
      */
     public function handle(): int
     {
+        // Redis drops each entry when its TTL runs out and bounds its memory itself
         if ($this->cache->getDriver() !== 'file') {
-            $this->error('Cache maintenance is only supported for file driver.');
-            return self::FAILURE;
+            $this->info(sprintf('Nothing to maintain: the %s driver expires entries on its own.', $this->cache->getDriver()));
+            return self::SUCCESS;
         }
 
         $dryRun = (bool) $this->option('dry-run');
