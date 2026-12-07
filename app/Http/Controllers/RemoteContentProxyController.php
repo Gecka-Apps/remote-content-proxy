@@ -12,6 +12,7 @@ namespace App\Http\Controllers;
 
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response as ClientResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,8 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
+use Psr\Http\Client\NetworkExceptionInterface;
+use Psr\Http\Client\RequestExceptionInterface;
 use Psr\Http\Message\ResponseInterface;
 use App\Support\BoundedStream;
 use App\Services\ImageCache;
@@ -110,9 +113,12 @@ class RemoteContentProxyController extends Controller
         $url = $this->decodeBase64Url($base64Url);
 
         if ($url === null) {
-            $this->logError('INVALID_BASE64', 'Failed to decode Base64 URL', null, [
-                'encoded_url' => substr($base64Url, 0, 50) . (strlen($base64Url) > 50 ? '...' : ''),
-            ]);
+            // The leading characters decode to the scheme and host of the target
+            $details = $this->logFullUrlOnError
+                ? ['encoded_url' => substr($base64Url, 0, 50) . (strlen($base64Url) > 50 ? '...' : '')]
+                : ['encoded_length' => strlen($base64Url)];
+
+            $this->logError('INVALID_BASE64', 'Failed to decode Base64 URL', null, $details);
             return $this->errorResponse('Invalid Base64 encoded URL', 400);
         }
 
@@ -200,7 +206,7 @@ class RemoteContentProxyController extends Controller
                 }
             }
         } catch (\Throwable $e) {
-            $this->logError('EXCEPTION', $e->getMessage(), $url, [
+            $this->logError('EXCEPTION', $this->exceptionMessage($e, $url), $url, [
                 'exception_class' => get_class($e),
                 'file' => $e->getFile(),
                 'line' => $e->getLine(),
@@ -262,7 +268,7 @@ class RemoteContentProxyController extends Controller
             try {
                 $target = (string) UriResolver::resolve(new Uri($currentUrl), new Uri($location));
             } catch (\InvalidArgumentException $e) {
-                $this->logError('FETCH_FAILED', "Malformed redirect target: {$e->getMessage()}", $url);
+                $this->logError('FETCH_FAILED', 'Malformed redirect target: ' . $this->exceptionMessage($e, $url, $location), $url);
                 return null;
             }
 
@@ -388,9 +394,9 @@ class RemoteContentProxyController extends Controller
                     return null;
                 }
 
-                $failure = "Connection failed: {$e->getMessage()}";
+                $failure = 'Connection failed: ' . $this->exceptionMessage($e, $url, $requestUrl);
             } catch (\Throwable $e) {
-                $this->logError('FETCH_FAILED', $e->getMessage(), $url, [
+                $this->logError('FETCH_FAILED', $this->exceptionMessage($e, $url, $requestUrl), $url, [
                     'exception_class' => get_class($e),
                 ]);
                 return null;
@@ -626,6 +632,42 @@ class RemoteContentProxyController extends Controller
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         ];
+    }
+
+    /**
+     * Message of an exception, fit for the log.
+     *
+     * Guzzle appends " for <uri>" to cURL error messages and the PSR-7 URI
+     * parser quotes the string it refused. When full URLs must stay out of
+     * the log, every URL known to be involved is replaced: the ones given,
+     * and the request URI of each Guzzle exception in the chain, as Guzzle
+     * prints it (normalised, user info redacted).
+     *
+     * @param \Throwable $e    The exception
+     * @param string     ...$urls URLs that may appear in the message
+     * @return string The message, without those URLs unless full URL logging is on
+     */
+    private function exceptionMessage(\Throwable $e, string ...$urls): string
+    {
+        $message = $e->getMessage();
+
+        if ($this->logFullUrlOnError) {
+            return $message;
+        }
+
+        for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof RequestExceptionInterface || $cause instanceof NetworkExceptionInterface) {
+                $uri = $cause->getRequest()->getUri();
+                $urls[] = (string) $uri;
+                $urls[] = (string) Utils::redactUserInfo($uri);
+            }
+        }
+
+        $urls = array_unique(array_filter($urls, static fn(string $url): bool => $url !== ''));
+        // Longest first, so a URL is never left half replaced by one of its prefixes
+        usort($urls, static fn(string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        return str_replace($urls, '[url hidden]', $message);
     }
 
     /**

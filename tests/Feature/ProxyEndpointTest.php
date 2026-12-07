@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 use App\Models\ApiKey;
 use App\Services\ImageCache;
+use App\Services\UrlValidator;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 
@@ -598,6 +601,111 @@ test('rate limit uses the allowance of the key', function (): void {
 
     $this->withHeader('X-API-Key', $this->validApiKey)->get('/i/' . $encoded)->assertOk();
     $this->withHeader('X-API-Key', $this->validApiKey)->get('/i/' . $encoded)->assertStatus(429);
+});
+
+// --- URLs in logs ---
+
+/**
+ * Let the proxy reach the loopback on port 1, where nothing listens, so a
+ * request fails at once with a real cURL error.
+ */
+function allowUnreachableLoopback(): void
+{
+    app()->instance(UrlValidator::class, new UrlValidator(
+        blockedDomains: [],
+        blockedIps: [],
+        allowedSchemes: ['http', 'https'],
+        allowedPorts: [1],
+        blockedRanges: [],
+    ));
+}
+
+/**
+ * Collect every log record written while the callback runs.
+ *
+ * @return array<int, string> Each record as its message followed by its JSON context
+ */
+function captureLogs(callable $callback): array
+{
+    $records = [];
+    Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$records): void {
+        $records[] = $event->message . ' ' . json_encode($event->context, JSON_UNESCAPED_SLASHES);
+    });
+
+    $callback();
+
+    return $records;
+}
+
+test('cURL errors keep the url out of the log when full url logging is off', function (): void {
+    Sleep::fake();
+    Config::set('proxy.logging.level', 'normal');
+    Config::set('proxy.logging.log_full_url_on_error', false);
+    Config::set('proxy.max_retries', 2);
+    allowUnreachableLoopback();
+
+    $logs = captureLogs(function (): void {
+        $this->withHeader('X-API-Key', $this->validApiKey)
+            ->get('/i/' . base64url('http://127.0.0.1:1/private-token-4242/a.png'))
+            ->assertStatus(502);
+    });
+
+    expect($logs)->toHaveCount(2);
+    expect(implode("\n", $logs))
+        ->toContain('cURL error')
+        ->not->toContain('private-token-4242');
+});
+
+test('cURL errors carry the url when full url logging is on', function (): void {
+    Sleep::fake();
+    Config::set('proxy.logging.log_full_url_on_error', true);
+    Config::set('proxy.max_retries', 1);
+    allowUnreachableLoopback();
+
+    $logs = captureLogs(function (): void {
+        $this->withHeader('X-API-Key', $this->validApiKey)
+            ->get('/i/' . base64url('http://127.0.0.1:1/private-token-4242/a.png'))
+            ->assertStatus(502);
+    });
+
+    expect(implode("\n", $logs))->toContain('private-token-4242');
+});
+
+test('a malformed redirect target stays out of the log when full url logging is off', function (): void {
+    Config::set('proxy.logging.log_full_url_on_error', false);
+
+    Http::fake([
+        'example.com/*' => Http::response('', 302, ['Location' => 'http://:80/private-token-4242']),
+    ]);
+
+    $logs = captureLogs(function (): void {
+        $this->withHeader('X-API-Key', $this->validApiKey)
+            ->get('/i/' . base64url('https://example.com/moved.png'))
+            ->assertStatus(502);
+    });
+
+    expect(implode("\n", $logs))
+        ->toContain('Malformed redirect target')
+        ->not->toContain('private-token-4242');
+});
+
+test('proxy answers 400 to a segment that is not base64', function (): void {
+    Config::set('proxy.logging.log_full_url_on_error', false);
+
+    $segment = base64url('https://private-host.example/a.png');
+    while (strlen($segment) % 4 !== 1) {
+        $segment .= 'A';
+    }
+
+    $logs = captureLogs(function () use ($segment): void {
+        $this->withHeader('X-API-Key', $this->validApiKey)
+            ->get('/i/' . $segment)
+            ->assertStatus(400)
+            ->assertSee('Invalid Base64 encoded URL');
+    });
+
+    expect($logs)->toHaveCount(1);
+    expect($logs[0])->not->toContain(substr($segment, 0, 12));
 });
 
 // --- cURL options ---
