@@ -205,6 +205,20 @@ test('proxy includes security headers', function (): void {
     $response->assertHeader('Referrer-Policy', 'no-referrer');
 });
 
+test('proxy keeps authenticated responses out of shared caches', function (): void {
+    Http::fake([
+        'example.com/*' => Http::response("\xFF\xD8\xFF\xE0" . random_bytes(50), 200, ['Content-Type' => 'image/jpeg']),
+    ]);
+
+    $response = $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/image.jpg'));
+
+    $response->assertOk();
+    expect($response->headers->hasCacheControlDirective('private'))->toBeTrue();
+    expect($response->headers->hasCacheControlDirective('public'))->toBeFalse();
+    expect($response->headers->getCacheControlDirective('max-age'))->toBe('86400');
+});
+
 // --- Remote server errors ---
 
 test('proxy returns 502 on remote failure', function (): void {

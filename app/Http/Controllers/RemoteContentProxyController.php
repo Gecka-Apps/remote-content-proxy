@@ -541,7 +541,8 @@ class RemoteContentProxyController extends Controller
         $headers = [
             'Content-Type' => $contentType,
             'Content-Length' => strlen($content),
-            'Cache-Control' => 'public, max-age=86400, immutable',
+            // The response is served behind an API key: a shared cache must not replay it
+            'Cache-Control' => 'private, max-age=86400, immutable',
         ];
 
         // Add security headers from config
