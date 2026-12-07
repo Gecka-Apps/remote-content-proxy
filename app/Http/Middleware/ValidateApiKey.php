@@ -29,7 +29,7 @@ use Symfony\Component\HttpFoundation\Response;
 class ValidateApiKey
 {
     /** Request attribute holding the resolved key, so it is looked up once */
-    private const ATTRIBUTE = 'proxy.api_key';
+    private const string ATTRIBUTE = 'proxy.api_key';
 
     /**
      * Handle an incoming request by validating the API key.

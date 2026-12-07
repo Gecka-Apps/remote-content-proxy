@@ -36,10 +36,10 @@ use Illuminate\Database\Eloquent\Model;
 class ApiKey extends Model
 {
     /** Largest rate limit the unsigned INT column holds on MariaDB and MySQL */
-    public const MAX_RATE_LIMIT = 4294967295;
+    public const int MAX_RATE_LIMIT = 4294967295;
 
     /** Longest name the VARCHAR(255) column holds */
-    public const MAX_NAME_LENGTH = 255;
+    public const int MAX_NAME_LENGTH = 255;
 
     /** @var string|null Plaintext key, only available immediately after generate() */
     private ?string $plainKey = null;

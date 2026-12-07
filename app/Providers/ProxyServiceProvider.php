@@ -36,6 +36,7 @@ class ProxyServiceProvider extends ServiceProvider
      *
      * @return void
      */
+    #[\Override]
     public function register(): void
     {
         $this->app->singleton(ImageCache::class);
