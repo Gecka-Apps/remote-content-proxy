@@ -17,10 +17,10 @@ Remote Content Proxy is a server that safely loads remote images, CSS, fonts, an
 - Security-first: SSRF protection, DNS rebinding prevention, SVG/CSS sanitization
 - API authentication: 256-bit API keys with revocation support
 - Rate limiting: per key, with an allowance per key, per IP without a valid key
-- Intelligent caching: file backend with least recently used eviction, or Redis
+- Caching: sanitized content kept on disk with least recently used eviction, or in Redis; concurrent misses for a URL wait for a single fetch
 - Retry logic: exponential backoff on connection failures and 5xx answers
 - Content validation: allowlisted MIME types, magic byte detection, size cap enforced while downloading
-- Comprehensive security headers (CSP, X-Frame-Options, etc.)
+- Security headers: a `default-src 'none'` CSP, `nosniff`, `X-Frame-Options: DENY` and `no-referrer` on every proxy response
 
 ## Requirements
 
