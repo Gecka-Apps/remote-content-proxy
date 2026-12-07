@@ -56,11 +56,11 @@ Prefer a header when the client can send one: a query parameter ends up in web s
   ```
   Content-Type: image/jpeg
   Content-Length: 12345
-  Cache-Control: private, max-age=86400, immutable
+  Cache-Control: immutable, max-age=86400, private
   X-RateLimit-Limit: 100
   X-RateLimit-Remaining: 99
   ```
-  plus the security headers listed in [Configuration](configuration.md#security-headers).
+  plus the security headers listed in [Configuration](configuration.md#security-headers). A text type is served with `; charset=utf-8` (`text/css; charset=utf-8`). The browser lifetime of one day is fixed: it does not follow `PROXY_CACHE_TTL`, which only sets how long the proxy keeps its own copy.
 
 **Error Responses**, `text/plain` body with the message shown, plus the security headers:
 

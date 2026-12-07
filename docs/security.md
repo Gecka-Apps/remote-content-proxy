@@ -184,7 +184,7 @@ Every response of `/i/{base64Url}` includes security headers: content, errors fr
 | `Referrer-Policy` | `no-referrer` | Prevents referer header leakage |
 
 Successful responses also include:
-- `Cache-Control: private, max-age=86400, immutable`, so the browser keeps the content and a shared cache does not replay a response served behind an API key
+- `Cache-Control: immutable, max-age=86400, private`, so the browser keeps the content for a day, whatever `PROXY_CACHE_TTL` says, and a shared cache does not replay a response served behind an API key
 
 ### 7. Cache Security
 
