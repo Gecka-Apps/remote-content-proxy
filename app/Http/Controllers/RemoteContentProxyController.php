@@ -155,20 +155,27 @@ class RemoteContentProxyController extends Controller
                 $this->logVerbose('Cache bypassed by client request', $url);
             }
 
-            // Cache miss - acquire lock to prevent stampede
-            $lock = $this->cache->acquireLock($url, 5.0);
+            // The lock lets concurrent misses for one URL wait for a single
+            // fetch and read its result from the cache. With the cache off,
+            // or on a bypass, which must not serve a cached result, there is
+            // no result to wait for.
+            $lock = null;
 
-            if ($lock === null) {
-                // Could not acquire lock (timeout or error)
-                // Check cache again in case another request filled it while we waited
-                $cachedData = $this->cache->get($url);
-                if ($cachedData !== null) {
-                    $this->logVerbose('Cache hit after lock timeout', $url);
-                    return $this->contentResponse($cachedData['content'], $cachedData['content_type']);
+            if ($this->cache->isEnabled() && !$bypassCache) {
+                $lock = $this->cache->acquireLock($url, 5.0);
+
+                if ($lock === null) {
+                    // Could not acquire lock (timeout or error)
+                    // Check cache again in case another request filled it while we waited
+                    $cachedData = $this->cache->get($url);
+                    if ($cachedData !== null) {
+                        $this->logVerbose('Cache hit after lock timeout', $url);
+                        return $this->contentResponse($cachedData['content'], $cachedData['content_type']);
+                    }
+
+                    // Still no cache, proceed without lock (fallback)
+                    $this->logWarning('Failed to acquire cache lock, proceeding without lock', $url);
                 }
-
-                // Still no cache, proceed without lock (fallback)
-                $this->logWarning('Failed to acquire cache lock, proceeding without lock', $url);
             }
 
             try {

@@ -234,6 +234,52 @@ test('proxy keeps authenticated responses out of shared caches', function (): vo
     expect($response->headers->getCacheControlDirective('max-age'))->toBe('86400');
 });
 
+// --- Content cache ---
+
+test('proxy takes no lock when the cache is off', function (): void {
+    $this->mock(ImageCache::class, function ($mock) {
+        $mock->shouldReceive('isEnabled')->andReturn(false);
+        $mock->shouldReceive('get')->andReturn(null);
+        $mock->shouldReceive('put')->once();
+        $mock->shouldReceive('acquireLock')->never();
+    });
+
+    Http::fake([
+        'example.com/*' => Http::response("\x89PNG\r\n\x1A\n" . random_bytes(50), 200, ['Content-Type' => 'image/png']),
+    ]);
+
+    $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/image.png'))
+        ->assertOk();
+});
+
+test('proxy fetches a cached url again on a client cache bypass', function (): void {
+    $cachePath = storage_path('framework/testing/proxy-cache-' . uniqid());
+    Config::set('proxy.cache.enabled', true);
+    Config::set('proxy.cache.path', $cachePath);
+    Config::set('proxy.cache.respect_client_cache_headers', true);
+    $this->app->instance(ImageCache::class, new ImageCache());
+
+    $stale = "\x89PNG\r\n\x1A\n" . str_repeat('a', 50);
+    $fresh = "\x89PNG\r\n\x1A\n" . str_repeat('b', 50);
+    app(ImageCache::class)->put('https://example.com/image.png', $stale, 'image/png');
+
+    Http::fake([
+        'example.com/*' => Http::response($fresh, 200, ['Content-Type' => 'image/png']),
+    ]);
+
+    try {
+        $response = $this->withHeaders(['X-API-Key' => $this->validApiKey, 'Cache-Control' => 'no-cache'])
+            ->get('/i/' . base64url('https://example.com/image.png'));
+    } finally {
+        removeDirectory($cachePath);
+    }
+
+    $response->assertOk();
+    expect($response->getContent())->toBe($fresh);
+    Http::assertSentCount(1);
+});
+
 // --- Remote server errors ---
 
 test('proxy returns 502 on remote failure', function (): void {

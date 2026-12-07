@@ -387,6 +387,16 @@ class ImageCache
     }
 
     /**
+     * Whether content is read from and written to the cache.
+     *
+     * @return bool
+     */
+    public function isEnabled(): bool
+    {
+        return $this->enabled;
+    }
+
+    /**
      * Get the configured cache storage driver name.
      *
      * @return string 'file' or 'redis'
