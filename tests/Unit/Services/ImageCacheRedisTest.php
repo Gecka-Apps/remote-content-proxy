@@ -21,13 +21,14 @@ beforeEach(function (): void {
     $this->prefix = "rcp-test-{$this->run}:";
     $this->foreignPrefix = "rcp-test-{$this->run}-other:";
 
-    $this->raw = new Redis();
+    $raw = new Redis();
     try {
-        $this->raw->connect('127.0.0.1', 6379, 0.5);
-        $this->raw->select(14);
+        $raw->connect('127.0.0.1', 6379, 0.5);
+        $raw->select(14);
     } catch (RedisException) {
         $this->markTestSkipped('no Redis server on 127.0.0.1:6379');
     }
+    $this->raw = $raw;
 
     Config::set('database.redis.client', 'phpredis');
     Config::set('database.redis.options.prefix', $this->prefix);
