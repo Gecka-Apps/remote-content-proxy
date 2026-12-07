@@ -5,6 +5,9 @@ declare(strict_types=1);
 use App\Models\ApiKey;
 use App\Services\ImageCache;
 use App\Services\UrlValidator;
+use GuzzleHttp\Exception\RequestException as GuzzleRequestException;
+use GuzzleHttp\Handler\CurlHandler;
+use GuzzleHttp\Psr7\Request as Psr7Request;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
@@ -738,26 +741,57 @@ test('proxy answers 400 to a segment that is not base64', function (): void {
 
 // --- cURL options ---
 
-test('proxy hands curl its protocol restriction under the right option', function (): void {
-    $curl = null;
-    Http::fake(function ($request, array $options) use (&$curl) {
-        $curl = $options['curl'] ?? [];
+test('proxy restricts protocols through the guzzle option, not raw curl options', function (): void {
+    $options = null;
+    Http::fake(function ($request, array $sent) use (&$options) {
+        $options = $sent;
 
         return Http::response("\x89PNG\r\n\x1A\n" . random_bytes(50), 200, ['Content-Type' => 'image/png']);
     });
 
-    $encoded = base64url('https://example.com/image.png');
-
     $this->withHeader('Authorization', 'Bearer ' . $this->validApiKey)
-        ->get('/i/' . $encoded)
+        ->get('/i/' . base64url('https://example.com/image.png'))
         ->assertOk();
 
-    $protocols = defined('CURLOPT_PROTOCOLS_STR') ? CURLOPT_PROTOCOLS_STR : CURLOPT_PROTOCOLS;
-    $redirProtocols = defined('CURLOPT_REDIR_PROTOCOLS_STR') ? CURLOPT_REDIR_PROTOCOLS_STR : CURLOPT_REDIR_PROTOCOLS;
-    expect($curl)
-        ->toHaveKey($protocols)
-        ->toHaveKey($redirProtocols)
-        ->toHaveKey(CURLOPT_RESOLVE)
+    expect($options['protocols'])->toBe(['http', 'https']);
+    expect($options['allow_redirects'])->toBeFalse();
+    expect($options['curl'])
+        ->not->toHaveKey(CURLOPT_PROTOCOLS)
+        ->not->toHaveKey(CURLOPT_PROTOCOLS_STR)
+        ->not->toHaveKey(CURLOPT_REDIR_PROTOCOLS)
+        ->not->toHaveKey(CURLOPT_REDIR_PROTOCOLS_STR)
         ->not->toHaveKey(CURLOPT_TLSAUTH_USERNAME)
         ->not->toHaveKey(CURLOPT_TLSAUTH_PASSWORD);
+});
+
+test('the curl handler enforces the protocols option before any transfer', function (): void {
+    $send = fn(string $url, array $protocols) => (new CurlHandler())(new Psr7Request('GET', $url), ['protocols' => $protocols])->wait();
+
+    expect(fn() => $send('ftp://127.0.0.1:1/file', ['http', 'https']))
+        ->toThrow(GuzzleRequestException::class, "The scheme 'ftp' is not supported.");
+    expect(fn() => $send('https://127.0.0.1:1/file', ['http']))
+        ->toThrow(GuzzleRequestException::class, 'The scheme "https" is not allowed by the protocols request option.');
+});
+
+test('proxy sends a real request without guzzle deprecations', function (): void {
+    Sleep::fake();
+    Config::set('proxy.max_retries', 1);
+    allowUnreachableLoopback();
+
+    $deprecations = [];
+    set_error_handler(function (int $level, string $message) use (&$deprecations): bool {
+        $deprecations[] = $message;
+
+        return true;
+    }, E_USER_DEPRECATED | E_DEPRECATED);
+
+    try {
+        $this->withHeader('X-API-Key', $this->validApiKey)
+            ->get('/i/' . base64url('http://127.0.0.1:1/a.png'))
+            ->assertStatus(502);
+    } finally {
+        restore_error_handler();
+    }
+
+    expect($deprecations)->toBe([]);
 });

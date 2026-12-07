@@ -353,14 +353,17 @@ class RemoteContentProxyController extends Controller
 
             try {
                 $response = Http::withOptions([
-                    // `+` keeps the CURLOPT_* keys; unpacking with `...` renumbers
-                    // integer keys and would hand the values to other options.
                     'curl' => [
                         CURLOPT_RESOLVE => ["{$host}:{$port}:{$address}"],
                         CURLOPT_LOW_SPEED_LIMIT => $this->lowSpeedLimit,
                         CURLOPT_LOW_SPEED_TIME => $this->lowSpeedTime,
                         CURLOPT_ENCODING => '',
-                    ] + $this->getProtocolCurlOptions(),
+                    ],
+                    // Guzzle turns this into CURLOPT_PROTOCOLS. cURL never follows
+                    // a redirect itself (allow_redirects is off and Guzzle does not
+                    // set CURLOPT_FOLLOWLOCATION), so there is no redirect protocol
+                    // list to restrict: each hop is validated by fetchWithRetry().
+                    'protocols' => ['http', 'https'],
                     'allow_redirects' => false,
                     'sink' => $sink,
                     // Give up before the body starts when its announced size is already too big
@@ -609,29 +612,6 @@ class RemoteContentProxyController extends Controller
         }
 
         return false;
-    }
-
-    /**
-     * Get cURL options to restrict allowed protocols.
-     *
-     * Uses CURLOPT_PROTOCOLS_STR (PHP 8.3+) when available,
-     * falls back to CURLOPT_PROTOCOLS for older versions.
-     *
-     * @return array<int, mixed> The cURL protocol options
-     */
-    private function getProtocolCurlOptions(): array
-    {
-        if (defined('CURLOPT_PROTOCOLS_STR')) {
-            return [
-                CURLOPT_PROTOCOLS_STR => 'http,https',
-                CURLOPT_REDIR_PROTOCOLS_STR => 'http,https',
-            ];
-        }
-
-        return [
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-        ];
     }
 
     /**
