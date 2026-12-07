@@ -46,6 +46,8 @@ Fetches and returns remote content (images, CSS, fonts, videos) through the prox
 2. Header: `X-API-Key: your_key`
 3. Query parameter: `?api_key=your_key`
 
+The first credential present is the only one tried: a request with a wrong `Authorization: Bearer` key gets `401` even if its `X-API-Key` header or `api_key` parameter holds a valid key.
+
 Prefer a header when the client can send one: a query parameter ends up in web server access logs and browser history.
 
 **Success Response:**
