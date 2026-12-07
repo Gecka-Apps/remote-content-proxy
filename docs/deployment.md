@@ -5,6 +5,7 @@
 - PHP 8.3+ with extensions: `curl`, `dom`, `fileinfo`, `libxml`, `mbstring`, `openssl`, `pdo_sqlite` (or `pdo_mysql`)
 - A web server: Nginx (recommended) or Apache 2.4.10+, with PHP-FPM
 - Git and Composer
+- Optional: `rsvg-convert` (package `librsvg2-bin`), to serve SVG as PNG with `PROXY_SVG_TO_PNG`
 
 ## Installation
 

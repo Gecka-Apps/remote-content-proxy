@@ -15,6 +15,7 @@ Remote Content Proxy is a server that safely loads remote images, CSS, fonts, an
 ## Features
 
 - Security-first: SSRF protection, DNS rebinding prevention, SVG/CSS sanitization
+- SVG to PNG: optionally serves every SVG as a PNG rendered by librsvg
 - API authentication: 256-bit API keys with revocation support
 - Rate limiting: per key, with an allowance per key, per IP without a valid key
 - Caching: sanitized content kept on disk with least recently used eviction, or in Redis; concurrent misses for a URL wait for a single fetch

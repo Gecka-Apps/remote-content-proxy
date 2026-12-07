@@ -98,6 +98,13 @@ Server-Side Request Forgery is the primary threat model for any server-side prox
 - Minifies output
 - Runs the CSS of `<style>` elements and `style` attributes through the CSS sanitizer below. Their `url()` references are not proxied: anything other than a `#fragment` or an embedded `data:` image or font becomes `about:invalid`, so the SVG loads nothing remote. A style the CSS sanitizer rejects removes the element or attribute that carried it
 
+**SVG Rasterization** (optional, `rsvg-convert`)
+- With `PROXY_SVG_TO_PNG=true`, the sanitized SVG is rendered to PNG and only the PNG is served, so no SVG markup reaches the client at all
+- The document is piped to `rsvg-convert` and the PNG read back from it: nothing is written to disk, and the command line holds no data from the document
+- librsvg fetches nothing over the network, and a document read from standard input has no base path, so it cannot load local files either
+- The output is bounded in pixels (`PROXY_SVG_PNG_MAX_DIMENSION`), in time (`PROXY_SVG_PNG_TIMEOUT`) and in bytes (`PROXY_MAX_FILE_SIZE`)
+- A document that fails to render is refused with a `502`, never served as SVG
+
 **CSS Sanitization** (`sabberworm/php-css-parser`)
 
 CSS is parsed into an Abstract Syntax Tree (AST) and each node is inspected. Every block is walked, `@media`, `@supports`, `@font-face`, `@page` and the keyframe selectors of `@keyframes` included. **Rejected** drops the whole stylesheet, **Stripped** drops the declaration.
