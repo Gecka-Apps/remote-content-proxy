@@ -56,6 +56,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trusted Proxies
+    |--------------------------------------------------------------------------
+    |
+    | Comma-separated addresses or CIDR ranges of the reverse proxies in
+    | front of the application. X-Forwarded-* headers are honoured only on
+    | requests whose peer address is listed here; empty, they are ignored
+    | and the client address is the peer address. "*" trusts any peer and
+    | is only safe when nothing but the proxy can reach the application.
+    |
+    */
+
+    'trusted_proxies' => trim((string) env('TRUSTED_PROXIES', '')),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

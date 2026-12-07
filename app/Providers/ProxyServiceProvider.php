@@ -10,6 +10,7 @@ use App\Services\ContentTypeDetector;
 use App\Services\ImageCache;
 use App\Services\UrlValidator;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -17,7 +18,8 @@ use Illuminate\Support\ServiceProvider;
 /**
  * Service provider for the remote content proxy.
  *
- * Registers core services as singletons and configures rate limiting.
+ * Registers core services as singletons and configures rate limiting
+ * and the trusted reverse proxies.
  *
  * @author Laurent Dinclaux <laurent@gecka.nc>
  * @copyright 2026 Gecka
@@ -64,10 +66,21 @@ class ProxyServiceProvider extends ServiceProvider
      * may carry its own allowance, the window and the fallback allowance
      * come from the proxy configuration.
      *
+     * Hands the configured trusted proxies to the TrustProxies middleware.
+     * This happens here and not in bootstrap/app.php because the
+     * withMiddleware() callback runs when the HTTP kernel is resolved,
+     * before the environment file and the configuration are loaded.
+     *
      * @return void
      */
     public function boot(): void
     {
+        $trustedProxies = config('app.trusted_proxies');
+
+        if (is_string($trustedProxies) && $trustedProxies !== '') {
+            TrustProxies::at($trustedProxies);
+        }
+
         RateLimiter::for('proxy', function (Request $request) {
             if (!config('proxy.rate_limit.enabled')) {
                 return Limit::none();
