@@ -38,6 +38,18 @@ $envBool = static function (string $key, bool $default): bool {
     return filter_var(trim($value), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $default;
 };
 
+// PHP-FPM and the CLI run from different working directories, so a relative
+// path is taken from the project root. An empty value falls back to the default.
+$envPath = static function (string $key, string $default): string {
+    $value = trim((string) env($key, ''));
+
+    if ($value === '') {
+        return $default;
+    }
+
+    return str_starts_with($value, '/') ? $value : base_path($value);
+};
+
 return [
     /*
     |--------------------------------------------------------------------------
@@ -402,7 +414,7 @@ return [
         'enabled' => $envBool('PROXY_CACHE_ENABLED', true),
         'driver' => env('PROXY_CACHE_DRIVER', 'file'), // 'file' or 'redis'
         'ttl' => $envInt('PROXY_CACHE_TTL', 86400), // 24 hours in seconds
-        'path' => env('PROXY_CACHE_PATH', storage_path('app/proxy-cache')),
+        'path' => $envPath('PROXY_CACHE_PATH', storage_path('app/proxy-cache')),
         'max_size' => $envInt('PROXY_CACHE_MAX_SIZE', 100 * 1024 * 1024), // 100 MB
         'cleanup_threshold' => $envInt('PROXY_CACHE_CLEANUP_THRESHOLD', 90), // Start cleanup at 90% capacity
         'respect_client_cache_headers' => $envBool('PROXY_CACHE_RESPECT_CLIENT_HEADERS', false),

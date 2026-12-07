@@ -124,6 +124,19 @@ test('unset, empty or unparsable numbers fall back to the default', function ():
         ->and(proxyConfigFromEnv(['PROXY_TIMEOUT' => ' 7 '])['timeout'])->toBe(7);
 });
 
+test('an empty cache path falls back to the default', function (string $raw): void {
+    expect(proxyConfigFromEnv(['PROXY_CACHE_PATH' => $raw])['cache']['path'])->toBe(storage_path('app/proxy-cache'));
+})->with(['', '  ']);
+
+test('a relative cache path is taken from the project root', function (): void {
+    expect(proxyConfigFromEnv(['PROXY_CACHE_PATH' => 'storage/app/other-cache'])['cache']['path'])
+        ->toBe(base_path('storage/app/other-cache'));
+});
+
+test('an absolute cache path is kept as is', function (): void {
+    expect(proxyConfigFromEnv(['PROXY_CACHE_PATH' => '/var/cache/proxy'])['cache']['path'])->toBe('/var/cache/proxy');
+});
+
 test('max retries below one counts as one', function (string $raw): void {
     expect(proxyConfigFromEnv(['PROXY_MAX_RETRIES' => $raw])['max_retries'])->toBe(1);
 })->with(['0', '-3']);
