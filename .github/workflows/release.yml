@@ -18,12 +18,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The health endpoint reports the version committed in composer.json,
+      # which the release ships unchanged alongside its lock file.
+      - name: Check the tag against the committed version
+        run: |
+          committed=$(jq -r '.version // empty' composer.json)
+          if [ "$committed" != "$VERSION" ]; then
+            echo "::error file=composer.json::Tag $VERSION does not match the version in composer.json (${committed:-none})"
+            exit 1
+          fi
+
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.5'
           extensions: curl, dom, fileinfo, libxml, mbstring, openssl, pdo_sqlite, sqlite3
           coverage: none
+
+      - name: Check that composer.lock matches composer.json
+        run: composer validate --no-check-publish
 
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist
@@ -35,9 +48,6 @@ jobs:
 
       - name: Install production dependencies
         run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
-
-      - name: Stamp the version the health endpoint reports
-        run: composer config version "$VERSION"
 
       - name: Create release tarball
         run: |
