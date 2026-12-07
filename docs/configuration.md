@@ -52,16 +52,16 @@ Behind a reverse proxy that forwards HTTP to the application (HAProxy, an nginx 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PROXY_CACHE_ENABLED` | `true` | Enable content caching |
-| `PROXY_CACHE_DRIVER` | `file` | Cache driver (`file` or `redis`, see below) |
+| `PROXY_CACHE_DRIVER` | `file` | Cache driver, `file` or `redis` (see below). Any other value runs the file driver and logs a warning |
 | `PROXY_CACHE_TTL` | `86400` | Cache TTL in seconds (24 hours) |
-| `PROXY_CACHE_PATH` | `storage/app/proxy-cache` | Cache directory of the file driver |
+| `PROXY_CACHE_PATH` | `<project>/storage/app/proxy-cache` | Cache directory of the file driver. A relative path is taken from the project root, whatever the working directory of PHP-FPM or the CLI; an empty value means the default |
 | `PROXY_CACHE_MAX_SIZE` | `104857600` | Maximum cache size of the file driver (100 MB) |
-| `PROXY_CACHE_CLEANUP_THRESHOLD` | `90` | Percentage of `PROXY_CACHE_MAX_SIZE` above which a write triggers an inline cleanup (file driver) |
+| `PROXY_CACHE_CLEANUP_THRESHOLD` | `90` | Percentage of `PROXY_CACHE_MAX_SIZE` above which a write runs an inline cleanup (file driver, see below) |
 | `PROXY_CACHE_RESPECT_CLIENT_HEADERS` | `false` | Honor client cache bypass (Ctrl+F5) |
 
-**File driver:** each entry is one file under `PROXY_CACHE_PATH`, a header line holding the content type and the expiry followed by the body, written to a temporary file and moved into place in one rename. Reading an entry refreshes its modification time, and eviction removes the least recently used entries first until the cache fits `PROXY_CACHE_MAX_SIZE`. Eviction runs inline when a write finds the cache above `PROXY_CACHE_CLEANUP_THRESHOLD` (checked at most once every five minutes) and in the daily `proxy:cache:maintain` (see [CLI Commands](cli.md#cache-maintenance)).
+**File driver:** each entry is one file under `PROXY_CACHE_PATH`, a header line holding the content type and the expiry followed by the body, written to a temporary file and moved into place in one rename. Reading an entry refreshes its modification time. A write checks the size of the cache at most once every five minutes, and when it finds it above `PROXY_CACHE_CLEANUP_THRESHOLD` it runs a cleanup inline: expired and unreadable entries are removed, and only if the live entries left still exceed `PROXY_CACHE_MAX_SIZE` are the least recently used ones evicted until the cache fits. The daily `proxy:cache:maintain` runs the same cleanup (see [CLI Commands](cli.md#cache-maintenance)). Between two checks the cache can grow past `PROXY_CACHE_MAX_SIZE`: the limit is soft.
 
-**Redis driver:** the connection comes from `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` and `REDIS_CLIENT` (`phpredis` by default, which needs the `redis` extension; `predis` needs `composer require predis/predis`). Each entry is a key with a TTL of `PROXY_CACHE_TTL`. `PROXY_CACHE_MAX_SIZE` and `PROXY_CACHE_CLEANUP_THRESHOLD` do not apply: the memory the cache takes is bounded by the `maxmemory` setting and eviction policy of the Redis server.
+**Redis driver:** the content cache uses the `default` Redis connection of `config/database.php`, not its `cache` connection: `REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_DB` (or `REDIS_URL` for all of them), the key prefix `REDIS_PREFIX`, and `REDIS_CLIENT` (`phpredis` by default, which needs the `redis` extension; `predis` needs `composer require predis/predis`). Each entry is a key with a TTL of `PROXY_CACHE_TTL`, holding JSON with the body Base64-encoded. Reading or writing one builds several copies of the body in the PHP worker (the raw body, its Base64 form, the JSON string), so a large video takes several times its size in memory: prefer the file driver when the proxy serves many videos. `PROXY_CACHE_MAX_SIZE` and `PROXY_CACHE_CLEANUP_THRESHOLD` do not apply: the memory the cache takes is bounded by the `maxmemory` setting and eviction policy of the Redis server.
 
 **Client Cache Control:**
 
