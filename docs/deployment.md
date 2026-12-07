@@ -212,7 +212,7 @@ crontab -u www-data -e
 
 Without the cron, the cache still evicts inline: a request that writes to the cache and finds it above `PROXY_CACHE_CLEANUP_THRESHOLD` runs the same cleanup itself, at most once every five minutes. That keeps the size bounded but puts the work in the request path, and below the threshold expired entries, orphaned files and leftover temporary files stay on disk.
 
-The size limit and this maintenance only apply to the file driver. With `PROXY_CACHE_DRIVER=redis`, entries expire through their Redis TTL, the memory they take is bounded only by the `maxmemory` setting and eviction policy of the Redis server, and the scheduled `proxy:cache:maintain` exits with an error, which `storage/logs/proxy-cache-maintenance.log` records.
+The size limit and this maintenance only apply to the file driver. With `PROXY_CACHE_DRIVER=redis`, entries expire through their Redis TTL, the memory they take is bounded only by the `maxmemory` setting and eviction policy of the Redis server, and the scheduled `proxy:cache:maintain` only writes a line saying there is nothing to maintain to `storage/logs/proxy-cache-maintenance.log`.
 
 ## Production Checklist
 

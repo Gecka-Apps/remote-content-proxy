@@ -49,7 +49,7 @@ php artisan apikey:revoke <id>
 php artisan apikey:revoke <id> --force
 ```
 
-Revokes an API key by its ID, after confirmation unless `--force` is given. Without `--force`, a run that cannot read a confirmation (`-n`, cron, ssh without a terminal) fails with exit code 1 and leaves the key active.
+Revokes an API key by its ID, after confirmation unless `--force` is given. Without `--force`, a run that cannot read a confirmation (`-n` or `-q`, or standard input closed or empty: cron, `ssh -n`, `< /dev/null`) fails with exit code 1 and leaves the key active. Answering "no" at the prompt exits with code 0.
 
 ## Cache Management
 
@@ -88,6 +88,8 @@ php artisan proxy:cache:clear --force
 php artisan proxy:cache:clear --expired
 ```
 
+Clearing everything asks for confirmation unless `--force` is given. A run that cannot read one (`-n` or `-q`, or standard input closed or empty: cron, `ssh -n`, `< /dev/null`) fails with exit code 1 and clears nothing; answering "no" exits with code 0. `--expired` never asks.
+
 With the Redis driver, `proxy:cache:clear` deletes the `proxy_*` keys under the connection prefix, and `--expired` has nothing to do: Redis drops an entry when its TTL runs out.
 
 ### Cache Maintenance
@@ -103,7 +105,7 @@ php artisan proxy:cache:maintain --dry-run
 php artisan proxy:cache:maintain --details
 ```
 
-Maintenance removes expired, unreadable and orphaned entries, evicts the least recently used entries until the cache fits `PROXY_CACHE_MAX_SIZE`, and removes temporary files older than one hour, left by a worker killed during a write. It only works on the file driver and exits with code 1 on Redis.
+Maintenance removes expired, unreadable and orphaned entries, evicts the least recently used entries until the cache fits `PROXY_CACHE_MAX_SIZE`, and removes temporary files older than one hour, left by a worker killed during a write. It only has work to do on the file driver: on Redis, which expires entries through their TTL, it prints `Nothing to maintain: the redis driver expires entries on its own.` and exits with code 0.
 
 ```
 Starting proxy cache maintenance...
