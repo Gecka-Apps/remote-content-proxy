@@ -33,7 +33,7 @@ class MaintainProxyCacheCommand extends Command
     protected $description = 'Maintain the image proxy cache by cleaning expired items and checking size limits';
 
     /** @var array<string, string> Wording of each removal reason reported by ImageCache::cleanup() */
-    private const REASONS = [
+    private const array REASONS = [
         'expired' => 'expired',
         'orphaned' => 'orphaned',
         'evicted' => 'over the size limit',

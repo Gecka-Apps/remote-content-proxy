@@ -54,20 +54,20 @@ class ContentSanitizer
     }
 
     /** @var array<int, string> CSS properties that allow code execution and must be blocked */
-    private const DANGEROUS_PROPERTIES = [
+    private const array DANGEROUS_PROPERTIES = [
         'expression',
         'behavior',
         '-moz-binding',
     ];
 
     /** @var array<int, string> CSS value protocols that indicate malicious content */
-    private const DANGEROUS_PROTOCOLS = [
+    private const array DANGEROUS_PROTOCOLS = [
         'javascript:',
         'vbscript:',
     ];
 
     /** @var array<int, string> CSS functions whose quoted string arguments are URLs */
-    private const URL_STRING_FUNCTIONS = [
+    private const array URL_STRING_FUNCTIONS = [
         'image-set',
         '-webkit-image-set',
         'image',
@@ -75,7 +75,7 @@ class ContentSanitizer
     ];
 
     /** @var array<int, string> Resolution units the CSS parser does not recognise */
-    private const RESOLUTION_UNITS = ['x', 'dppx', 'dpi', 'dpcm'];
+    private const array RESOLUTION_UNITS = ['x', 'dppx', 'dpi', 'dpcm'];
 
     /**
      * Sanitize content based on its MIME type.
