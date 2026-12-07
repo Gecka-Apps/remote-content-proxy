@@ -48,6 +48,9 @@ class ImageCache
     /** Longest header line read back, newline included */
     private const int MAX_HEADER_LENGTH = 4096;
 
+    /** Size counter file outside the entry layout, removed by cleanup() */
+    private const string STRAY_SIZE_COUNTER = '.cache_size';
+
     /** Storage drivers this service implements */
     private const array DRIVERS = ['file', 'redis'];
 
@@ -114,7 +117,10 @@ class ImageCache
 
     /**
      * Acquire a lock for a specific URL to prevent cache stampede.
-     * Uses Laravel Cache lock which supports both file and Redis drivers.
+     *
+     * The lock lives in Laravel's default cache store (CACHE_STORE), not in
+     * the content cache, whatever its driver. It expires after 30 seconds,
+     * so a worker that dies holding it does not block the URL for longer.
      *
      * @param string $url     The URL to lock on
      * @param float  $timeout Maximum seconds to wait for the lock
@@ -499,7 +505,7 @@ class ImageCache
     /**
      * Remove expired and invalid entries, then evict the least recently used
      * entries until the cache fits its maximum size, and remove stale
-     * temporary files.
+     * temporary files and a stray .cache_size file.
      *
      * The inline size check, proxy:cache:clear --expired and
      * proxy:cache:maintain all go through here, so expiry and the size limit
@@ -510,7 +516,7 @@ class ImageCache
      * @param bool          $dryRun      When true, work out what would be removed without deleting anything
      * @param callable|null $onRemove    Called as fn(string $key, string $reason, int $size) for every file
      *                                   removed, with reason "expired", "orphaned" (a file that is not a
-     *                                   readable entry, or a stale temporary) or "evicted"
+     *                                   readable entry, a stale temporary, .cache_size) or "evicted"
      * @return array{removed: int, freed: int, expired: int, orphaned: int, evicted: int, size: int}
      *               Files removed, bytes freed, the count per reason, and the size left afterwards
      */
@@ -558,6 +564,13 @@ class ImageCache
                 $entry = ['key' => basename($path), 'path' => $path, 'size' => $stat['size']];
                 $this->removeEntry($entry, 'orphaned', $dryRun, $onRemove, $stats);
             }
+        }
+
+        // The cache never writes this name: a file there is stray
+        $counter = $this->cachePath . DIRECTORY_SEPARATOR . self::STRAY_SIZE_COUNTER;
+        if (is_file($counter)) {
+            $entry = ['key' => self::STRAY_SIZE_COUNTER, 'path' => $counter, 'size' => (int) @filesize($counter)];
+            $this->removeEntry($entry, 'orphaned', $dryRun, $onRemove, $stats);
         }
 
         $stats['size'] = $size;

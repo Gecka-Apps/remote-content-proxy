@@ -362,6 +362,20 @@ test('cleanup removes stale temporary files and keeps fresh ones', function (): 
     expect($fresh)->toBeFile();
 });
 
+test('cleanup removes a stray size counter as orphaned', function (): void {
+    $cache = new ImageCache();
+    $counter = $this->cachePath . DIRECTORY_SEPARATOR . '.cache_size';
+    file_put_contents($counter, '123456');
+
+    $dryRun = $cache->cleanup(dryRun: true);
+    expect($counter)->toBeFile()
+        ->and($dryRun['orphaned'])->toBe(1);
+
+    $result = $cache->cleanup(expiredOnly: true);
+    expect($counter)->not->toBeFile()
+        ->and($result['orphaned'])->toBe(1);
+});
+
 test('a read that fails after the entry was listed is a miss', function (): void {
     if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
         $this->markTestSkipped('root reads files whatever their mode');
