@@ -370,6 +370,23 @@ test('proxy retries server errors with backoff', function (): void {
     ]);
 });
 
+// --- Request URL ---
+
+test('proxy sends braces in the url instead of expanding them as a template', function (): void {
+    $sent = null;
+    Http::fake(function ($request) use (&$sent) {
+        $sent = $request->url();
+
+        return Http::response("\x89PNG\r\n\x1A\n" . random_bytes(50), 200, ['Content-Type' => 'image/png']);
+    });
+
+    $this->withHeader('X-API-Key', $this->validApiKey)
+        ->get('/i/' . base64url('https://example.com/a{x}b.png?q={"k":1}'))
+        ->assertOk();
+
+    expect($sent)->toBe('https://example.com/a%7Bx%7Db.png?q=%7B%22k%22:1%7D');
+});
+
 // --- Total time budget ---
 
 test('proxy shrinks the attempt timeout to what remains of the budget', function (): void {

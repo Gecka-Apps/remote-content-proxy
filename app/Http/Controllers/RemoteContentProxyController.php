@@ -326,6 +326,11 @@ class RemoteContentProxyController extends Controller
 
         $cap = max($this->maxFileSize, $this->maxVideoSize);
 
+        // PendingRequest expands {...} as a URI template and drops the groups
+        // it has no value for. Guzzle percent-encodes braces in the path and
+        // query anyway, so encoding them first puts the same bytes on the wire.
+        $requestUrl = str_replace(['{', '}'], ['%7B', '%7D'], $url);
+
         for ($attempt = 1; $attempt <= $this->maxRetries; $attempt++) {
             $remainingMs = $deadline - $this->nowMs();
             if ($remainingMs < 1) {
@@ -370,7 +375,7 @@ class RemoteContentProxyController extends Controller
                 ->withUserAgent($this->userAgent)
                 ->timeout(min($this->timeout, $remaining))
                 ->connectTimeout(min($this->connectTimeout, $remaining))
-                ->get($url);
+                ->get($requestUrl);
 
                 if (!$response->serverError()) {
                     return $response;
