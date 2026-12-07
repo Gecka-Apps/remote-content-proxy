@@ -289,6 +289,55 @@ test('cleanup evicts the least recently used entry, not the oldest written', fun
     expect($cache->get('https://example.com/unread.png'))->toBeNull();
 });
 
+test('cleanup removes stale temporary files and keeps fresh ones', function (): void {
+    $cache = new ImageCache();
+    $stale = $this->cachePath . DIRECTORY_SEPARATOR . '.proxy_' . str_repeat('a', 64) . '.1234.tmp';
+    $fresh = $this->cachePath . DIRECTORY_SEPARATOR . '.proxy_' . str_repeat('b', 64) . '.5678.tmp';
+    file_put_contents($stale, 'partial');
+    file_put_contents($fresh, 'in flight');
+    touch($stale, time() - 7200);
+
+    $cache->cleanup();
+
+    expect($stale)->not->toBeFile();
+    expect($fresh)->toBeFile();
+});
+
+test('a read that fails after the entry was listed is a miss', function (): void {
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        $this->markTestSkipped('root reads files whatever their mode');
+    }
+
+    $cache = new ImageCache();
+    $url = 'https://example.com/image.png';
+    $cache->put($url, 'content', 'image/png');
+    $dataFile = $this->cachePath . DIRECTORY_SEPARATOR . 'proxy_' . hash('sha256', $url);
+    chmod($dataFile, 0);
+
+    try {
+        expect($cache->get($url))->toBeNull();
+    } finally {
+        chmod($dataFile, 0644);
+    }
+});
+
+test('a write that fails leaves no file and raises nothing', function (): void {
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        $this->markTestSkipped('root writes whatever the directory mode');
+    }
+
+    $cache = new ImageCache();
+    chmod($this->cachePath, 0555);
+
+    try {
+        $cache->put('https://example.com/image.png', 'content', 'image/png');
+    } finally {
+        chmod($this->cachePath, 0755);
+    }
+
+    expect(glob($this->cachePath . '/{,.}proxy_*', GLOB_BRACE))->toBeEmpty();
+});
+
 test('writes keep the cache under its maximum size', function (): void {
     Config::set('proxy.cache.max_size', 1000);
     $cache = new ImageCache();

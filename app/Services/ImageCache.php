@@ -34,6 +34,9 @@ class ImageCache
     private int $maxCacheSize;
     private int $cleanupThreshold;
 
+    /** Seconds after which a leftover temporary write file is removed by cleanup() */
+    private const int STALE_TEMPORARY_AGE = 3600;
+
     /**
      * Initialize the image cache service from configuration.
      *
@@ -137,11 +140,9 @@ class ImageCache
         $filePath = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey;
         $metaFile = $this->cachePath . DIRECTORY_SEPARATOR . $cacheKey . '.meta';
 
-        if (!file_exists($filePath) || !file_exists($metaFile)) {
-            return null;
-        }
-
-        $metaContent = file_get_contents($metaFile);
+        // A concurrent cleanup can remove either file at any point, so a
+        // failed read is a miss rather than a warning.
+        $metaContent = @file_get_contents($metaFile);
         if ($metaContent === false) {
             return null;
         }
@@ -164,7 +165,7 @@ class ImageCache
             return null;
         }
 
-        $content = file_get_contents($filePath);
+        $content = @file_get_contents($filePath);
         if ($content === false) {
             return null;
         }
@@ -293,6 +294,11 @@ class ImageCache
     /**
      * Write a file through a temporary sibling and a rename.
      *
+     * A failed write (full disk, unwritable directory) only returns false:
+     * the error handler would otherwise turn PHP's notice into an exception
+     * before the temporary file is removed. A temporary file left by a killed
+     * worker is removed by cleanup().
+     *
      * @param string $path    Final path of the file
      * @param string $content Bytes to write
      * @return bool True when the file is in place with all its bytes
@@ -301,8 +307,8 @@ class ImageCache
     {
         $tmpPath = dirname($path) . DIRECTORY_SEPARATOR . '.' . basename($path) . '.' . uniqid('', true) . '.tmp';
 
-        $written = file_put_contents($tmpPath, $content);
-        if ($written !== strlen($content) || !rename($tmpPath, $path)) {
+        $written = @file_put_contents($tmpPath, $content);
+        if ($written !== strlen($content) || !@rename($tmpPath, $path)) {
             @unlink($tmpPath);
             return false;
         }
@@ -446,8 +452,8 @@ class ImageCache
         }
 
         foreach ($files as $file) {
-            if (is_file($file) && !str_ends_with($file, '.meta')) {
-                $currentSize += filesize($file);
+            if (!str_ends_with($file, '.meta')) {
+                $currentSize += (int) @filesize($file);
             }
         }
 
@@ -456,7 +462,7 @@ class ImageCache
 
     /**
      * Remove expired and orphaned entries, then evict the least recently used entries
-     * until the cache fits its maximum size.
+     * until the cache fits its maximum size, and remove stale temporary files.
      *
      * The inline size check, proxy:cache:clear --expired and
      * proxy:cache:maintain all go through here, so expiry and the size limit
@@ -503,6 +509,16 @@ class ImageCache
 
                 $this->removeEntry($entry, 'evicted', $dryRun, $onRemove, $stats);
                 $size -= $entry['size'];
+            }
+        }
+
+        // Temporaries of writes still in flight are younger than this; older
+        // ones belong to a worker killed between write and rename.
+        foreach (glob($this->cachePath . DIRECTORY_SEPARATOR . '.proxy_*.tmp') ?: [] as $path) {
+            $stat = @stat($path);
+            if ($stat !== false && $stat['mtime'] < $now - self::STALE_TEMPORARY_AGE) {
+                $entry = ['key' => basename($path), 'data' => $path, 'meta' => null, 'size' => $stat['size']];
+                $this->removeEntry($entry, 'orphaned', $dryRun, $onRemove, $stats);
             }
         }
 
@@ -631,18 +647,18 @@ class ImageCache
             return ['count' => 0, 'size' => 0, 'oldest' => null, 'newest' => null];
         }
 
-        $dataFiles = array_filter($files, fn($f) => !str_ends_with($f, '.meta'));
-        $count = count($dataFiles);
+        $count = 0;
         $size = 0;
         $oldest = PHP_INT_MAX;
         $newest = 0;
 
-        foreach ($dataFiles as $file) {
-            if (is_file($file)) {
-                $size += filesize($file);
-                $mtime = filemtime($file);
-                $oldest = min($oldest, $mtime);
-                $newest = max($newest, $mtime);
+        foreach ($files as $file) {
+            $stat = str_ends_with($file, '.meta') ? false : @stat($file);
+            if ($stat !== false) {
+                $count++;
+                $size += $stat['size'];
+                $oldest = min($oldest, $stat['mtime']);
+                $newest = max($newest, $stat['mtime']);
             }
         }
 
@@ -655,16 +671,13 @@ class ImageCache
     }
 
     /**
-     * Safely delete a file if it exists.
+     * Delete a file, tolerating one that another process removed first.
      *
      * @param string $path The absolute path to the file to delete
-     * @return bool True if the file was successfully deleted, false otherwise
+     * @return bool True if this call deleted the file
      */
     private function deleteFile(string $path): bool
     {
-        if (file_exists($path) && is_file($path)) {
-            return unlink($path);
-        }
-        return false;
+        return is_file($path) && @unlink($path);
     }
 }
