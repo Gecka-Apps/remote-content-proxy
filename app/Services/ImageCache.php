@@ -11,6 +11,8 @@ declare(strict_types=1);
 namespace App\Services;
 
 use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Redis\Connections\PhpRedisConnection;
+use Illuminate\Redis\Connections\PredisConnection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -607,7 +609,7 @@ class ImageCache
      * Clear all cache entries for the configured driver.
      *
      * For file driver, removes all proxy_* files and internal marker files.
-     * For Redis driver, deletes all proxy_* keys.
+     * For Redis driver, deletes all proxy_* keys under the connection prefix.
      *
      * @return void
      */
@@ -625,16 +627,49 @@ class ImageCache
             $this->deleteFile($this->cachePath . DIRECTORY_SEPARATOR . '.last_size_check');
         } elseif ($this->driver === 'redis') {
             try {
-                $redis = app('redis');
-                $keys = $redis->keys('proxy_*');
-
-                if (!empty($keys)) {
-                    $redis->del($keys);
-                }
+                $this->clearRedis();
             } catch (\Exception $e) {
                 Log::warning('Redis cache clear error', ['error' => $e->getMessage()]);
             }
         }
+    }
+
+    /**
+     * Delete every proxy_* key of the default Redis connection.
+     *
+     * The connection prefix is added to the names given to commands but not
+     * to SCAN patterns, and comes back on the names SCAN returns: the pattern
+     * gets the prefix, the scanned names lose it before DEL adds it again.
+     *
+     * @return void
+     */
+    private function clearRedis(): void
+    {
+        $connection = app('redis')->connection();
+
+        $prefix = match (true) {
+            $connection instanceof PhpRedisConnection => (string) $connection->_prefix(''),
+            $connection instanceof PredisConnection => (string) ($connection->getOptions()->prefix ?: ''),
+            default => '',
+        };
+
+        // phpredis 6.1 and later start a scan from a null cursor.
+        $cursor = $connection instanceof PhpRedisConnection && version_compare((string) phpversion('redis'), '6.1.0', '>=')
+            ? null
+            : '0';
+
+        do {
+            $result = $connection->scan($cursor, ['match' => $prefix . 'proxy_*', 'count' => 1000]);
+            if (!is_array($result)) {
+                break;
+            }
+
+            [$cursor, $keys] = $result;
+
+            if (!empty($keys)) {
+                $connection->del(...array_map(fn(string $key): string => substr($key, strlen($prefix)), $keys));
+            }
+        } while ((string) $cursor !== '0');
     }
 
     /**
